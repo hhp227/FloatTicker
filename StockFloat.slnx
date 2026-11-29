@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/StockFloat.App/StockFloat.App.csproj" />
+    <Project Path="src/StockFloat.Data/StockFloat.Data.csproj" />
+    <Project Path="src/StockFloat.Domain/StockFloat.Domain.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/StockFloat.Data.Tests/StockFloat.Data.Tests.csproj" />
+    <Project Path="tests/StockFloat.Domain.Tests/StockFloat.Domain.Tests.csproj" />
+  </Folder>
+</Solution>

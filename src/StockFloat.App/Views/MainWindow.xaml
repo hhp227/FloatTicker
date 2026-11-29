@@ -1,0 +1,256 @@
+<Window x:Class="StockFloat.App.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="clr-namespace:StockFloat.App.ViewModels"
+        xmlns:res="clr-namespace:StockFloat.App.Resources"
+        xmlns:ctl="clr-namespace:StockFloat.App.Controls"
+        mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
+        x:Name="Root"
+        Title="StockFloat"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="CanResize"
+        ShowInTaskbar="False"
+        Topmost="{Binding AlwaysOnTop}"
+        Foreground="{StaticResource ForegroundBrush}"
+        FontFamily="{StaticResource UiFont}"
+        FontSize="12"
+        UseLayoutRounding="True"
+        TextOptions.TextFormattingMode="Ideal"
+        TextOptions.TextRenderingMode="ClearType">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="0" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <res:DirectionToBrushConverter x:Key="DirectionBrush" />
+        <res:StatusToneToBrushConverter x:Key="ToneBrush" />
+        <res:VisibilityConverter x:Key="Vis" />
+
+        <!-- Two-line widget row:  ▲ TICKER ........ $183.38
+                                    Company name ...... +3.79  +2.11%  -->
+        <DataTemplate x:Key="QuoteRowTemplate" DataType="{x:Type vm:QuoteRowViewModel}">
+            <StackPanel>
+                <!-- hairline separator between rows (hidden above the first row) -->
+                <Border x:Name="Separator" Height="1" Margin="10,0" Background="{StaticResource SeparatorBrush}" />
+                <Border x:Name="Row" CornerRadius="10" Padding="10,7,10,7" Margin="0,1" Background="Transparent"
+                        ToolTip="{Binding ToolTipText}" AutomationProperties.Name="{Binding DisplayName}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition x:Name="SparkColumn" Width="52" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding DirectionGlyph}" FontSize="10" Margin="0,1,5,0" VerticalAlignment="Center"
+                                       Foreground="{Binding Direction, Converter={StaticResource DirectionBrush}}" />
+                            <TextBlock Text="{Binding DisplayName}" FontSize="14.5" Foreground="{StaticResource ForegroundBrush}"
+                                       VerticalAlignment="Center" />
+                            <Border Style="{StaticResource Badge}" Margin="7,1,0,0" BorderBrush="{StaticResource WarningBrush}" BorderThickness="1"
+                                    Visibility="{Binding StatusBadge, Converter={StaticResource Vis}}">
+                                <TextBlock Text="{Binding StatusBadge}" Style="{StaticResource BadgeText}" FontSize="8.5"
+                                           Foreground="{StaticResource WarningBrush}" />
+                            </Border>
+                        </StackPanel>
+
+                        <ctl:Sparkline Grid.Column="1" Grid.RowSpan="2" Height="24" Margin="8,0,0,0" VerticalAlignment="Center"
+                                       Points="{Binding History}" Baseline="{Binding Baseline}" StrokeThickness="1.2"
+                                       Stroke="{Binding Direction, Converter={StaticResource DirectionBrush}}" />
+                        <TextBlock Grid.Column="2" Text="{Binding PriceText}" FontSize="14.5" Margin="10,0,0,0"
+                                   HorizontalAlignment="Right" Foreground="{StaticResource ForegroundBrush}"
+                                   Typography.NumeralAlignment="Tabular" />
+
+                        <Grid Grid.Row="1" Margin="0,2,0,0">
+                            <TextBlock Text="{Binding Subtitle}" Style="{StaticResource MutedText}"
+                                       Visibility="{Binding DataContext.IsExpanded, ElementName=Root, Converter={StaticResource Vis}, ConverterParameter=invert}" />
+                            <TextBlock Text="{Binding SubtitleExpanded}" Style="{StaticResource MutedText}"
+                                       Visibility="{Binding DataContext.IsExpanded, ElementName=Root, Converter={StaticResource Vis}}" />
+                        </Grid>
+                        <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding ChangeSummaryText}" FontSize="11.5" Margin="10,2,0,0"
+                                   HorizontalAlignment="Right" Typography.NumeralAlignment="Tabular"
+                                   Foreground="{Binding Direction, Converter={StaticResource DirectionBrush}}" />
+                    </Grid>
+                </Border>
+            </StackPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding RelativeSource={RelativeSource PreviousData}}" Value="{x:Null}">
+                    <Setter TargetName="Separator" Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsDimmed}" Value="True">
+                    <Setter TargetName="Row" Property="Opacity" Value="0.5" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding DataContext.IsExpanded, ElementName=Root}" Value="True">
+                    <Setter TargetName="SparkColumn" Property="Width" Value="84" />
+                </DataTrigger>
+                <Trigger SourceName="Row" Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Row" Property="Background" Value="{StaticResource RowHoverBrush}" />
+                </Trigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- Chart card (expanded mode): ticker + change, name, area chart over previous-close baseline, big price -->
+        <DataTemplate x:Key="ChartCardTemplate" DataType="{x:Type vm:QuoteRowViewModel}">
+            <Border x:Name="Card" CornerRadius="14" Background="{StaticResource PanelBackgroundBrush}" Padding="12,10,12,10" Margin="4,0"
+                    ToolTip="{Binding ToolTipText}" AutomationProperties.Name="{Binding DisplayName, StringFormat='{}{0} chart'}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="{Binding DirectionGlyph}" FontSize="10" Margin="0,1,5,0" VerticalAlignment="Center"
+                                   Foreground="{Binding Direction, Converter={StaticResource DirectionBrush}}" />
+                        <TextBlock Text="{Binding DisplayName}" FontSize="14" FontWeight="SemiBold" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding ChangePercentText}" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Right"
+                               Typography.NumeralAlignment="Tabular" Foreground="{Binding Direction, Converter={StaticResource DirectionBrush}}" />
+                    <TextBlock Grid.Row="1" Text="{Binding Subtitle}" Style="{StaticResource MutedText}" FontSize="10.5" Margin="0,0,52,0" />
+                    <TextBlock Grid.Row="1" Text="{Binding ChangeText}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right"
+                               Typography.NumeralAlignment="Tabular" Foreground="{Binding Direction, Converter={StaticResource DirectionBrush}}" />
+                    <Grid Grid.Row="2" Height="64" Margin="0,8,0,4">
+                        <ctl:Sparkline Points="{Binding History}" Baseline="{Binding Baseline}" ShowFill="True" StrokeThickness="1.6"
+                                       Stroke="{Binding Direction, Converter={StaticResource DirectionBrush}}" />
+                        <TextBlock Text="{Binding ChartCaption}" Style="{StaticResource MutedText}" FontSize="9.5"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Visibility="{Binding HasChart, Converter={StaticResource Vis}, ConverterParameter=invert}" />
+                        <TextBlock Text="{Binding ChartCaption}" Style="{StaticResource MutedText}" FontSize="8.5" Opacity="0.8"
+                                   HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,2,0,0"
+                                   Visibility="{Binding HasChart, Converter={StaticResource Vis}}" />
+                    </Grid>
+                    <TextBlock Grid.Row="3" Text="{Binding PriceText}" FontSize="22" HorizontalAlignment="Center" Typography.NumeralAlignment="Tabular" />
+                </Grid>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsDimmed}" Value="True">
+                    <Setter TargetName="Card" Property="Opacity" Value="0.5" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <Style x:Key="SectionLabel" TargetType="TextBlock" BasedOn="{StaticResource MutedText}">
+            <Setter Property="FontSize" Value="10" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="10,8,0,2" />
+        </Style>
+
+        <!-- Header controls stay visible but quiet until the pointer is over the widget -->
+        <Style x:Key="HoverReveal" TargetType="FrameworkElement">
+            <Setter Property="Opacity" Value="0.35" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsMouseOver, ElementName=Root}" Value="True">
+                    <Setter Property="Opacity" Value="1" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsKeyboardFocusWithin, ElementName=Root}" Value="True">
+                    <Setter Property="Opacity" Value="1" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+
+    <Window.InputBindings>
+        <KeyBinding Gesture="Ctrl+M" Command="{Binding ToggleModeCommand}" />
+        <KeyBinding Gesture="Ctrl+T" Command="{Binding ToggleAlwaysOnTopCommand}" />
+        <KeyBinding Gesture="Ctrl+OemComma" Command="{Binding OpenSettingsCommand}" />
+        <KeyBinding Gesture="Ctrl+L" Command="{Binding OpenWatchlistManagerCommand}" />
+        <KeyBinding Gesture="Ctrl+Q" Command="{Binding ExitCommand}" />
+        <KeyBinding Key="Escape" Command="{Binding HideCommand}" />
+    </Window.InputBindings>
+
+    <Border CornerRadius="16" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource CardEdgeBrush}" BorderThickness="1">
+        <DockPanel Margin="6,0,6,4">
+            <!-- Header: drag to move, double-click to toggle mode -->
+            <Grid DockPanel.Dock="Top" Height="38" Background="Transparent" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                <StackPanel Orientation="Horizontal" Margin="10,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Left">
+                    <TextBlock Text="{DynamicResource L.UsMarket}" Style="{StaticResource MutedText}" FontWeight="SemiBold" FontSize="10.5" Margin="0,0,8,0"
+                               Visibility="{Binding IsExpanded, Converter={StaticResource Vis}}" />
+                    <Border Style="{StaticResource Badge}" Margin="0" Background="{StaticResource PillBackgroundBrush}"
+                            ToolTip="{DynamicResource L.Tip.Session}">
+                        <TextBlock Text="{Binding MarketSessionText}" Style="{StaticResource BadgeText}" FontSize="9"
+                                   Foreground="{Binding MarketSessionTone, Converter={StaticResource ToneBrush}}" />
+                    </Border>
+                    <Border Style="{StaticResource Badge}" Margin="5,0,0,0" Background="{StaticResource PillBackgroundBrush}"
+                            ToolTip="{DynamicResource L.Tip.Feed}"
+                            Visibility="{Binding FeedLabel, Converter={StaticResource Vis}}">
+                        <TextBlock Text="{Binding FeedLabel}" Style="{StaticResource BadgeText}" FontSize="9"
+                                   Foreground="{Binding FeedTone, Converter={StaticResource ToneBrush}}" />
+                    </Border>
+                    <Border Style="{StaticResource Badge}" Margin="5,0,0,0" Background="{StaticResource DemoBadgeBrush}"
+                            ToolTip="{DynamicResource L.Tip.Demo}"
+                            Visibility="{Binding IsDemo, Converter={StaticResource Vis}}">
+                        <TextBlock Text="{DynamicResource L.Badge.Demo}" Style="{StaticResource BadgeText}" FontSize="9" Foreground="White" />
+                    </Border>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,2,0">
+                    <StackPanel Orientation="Horizontal" Style="{StaticResource HoverReveal}">
+                        <Button Style="{StaticResource TitleButton}" Content="{Binding ModeGlyph}" Command="{Binding ToggleModeCommand}"
+                                ToolTip="{Binding ModeToggleToolTip}" AutomationProperties.Name="Toggle mini or expanded mode" />
+                        <Button Style="{StaticResource TitleButton}" Content="&#xE713;" Command="{Binding OpenSettingsCommand}"
+                                ToolTip="{DynamicResource L.Tip.Settings}" AutomationProperties.Name="Settings" />
+                        <Button Style="{StaticResource TitleButton}" Content="&#xE8BB;" FontSize="9" Click="CloseButton_Click"
+                                ToolTip="{DynamicResource L.Tip.Close}" AutomationProperties.Name="Close" />
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+
+            <!-- Footer: connection + oldest update time on screen (constitution I) -->
+            <Grid DockPanel.Dock="Bottom" Height="24" Margin="10,0">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Status.ConnectionText}" Style="{StaticResource MutedText}" FontSize="10.5"
+                               Foreground="{Binding Status.Tone, Converter={StaticResource ToneBrush}}" />
+                    <TextBlock Text="{Binding Status.NoticeText}" Style="{StaticResource MutedText}" FontSize="10.5" Margin="8,0,0,0"
+                               Foreground="{StaticResource WarningBrush}"
+                               Visibility="{Binding Status.NoticeText, Converter={StaticResource Vis}}" />
+                    <TextBlock Text="{Binding Status.SourceText}" Style="{StaticResource MutedText}" FontSize="10.5" Margin="8,0,0,0"
+                               Visibility="{Binding IsExpanded, Converter={StaticResource Vis}}" />
+                </StackPanel>
+                <TextBlock Text="{Binding Status.UpdatedText}" Style="{StaticResource MutedText}" FontSize="10.5" HorizontalAlignment="Right"
+                           ToolTip="{DynamicResource L.Tip.Updated}" />
+            </Grid>
+
+            <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                <StackPanel>
+                    <ItemsControl ItemsSource="{Binding ChartCards}" ItemTemplate="{StaticResource ChartCardTemplate}" Focusable="False"
+                                  Margin="0,0,0,8" Visibility="{Binding HasChartCards, Converter={StaticResource Vis}}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <UniformGrid Rows="1" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                    </ItemsControl>
+                    <Grid Margin="0,0,0,2">
+                        <TextBlock Text="{DynamicResource L.Indices}" Style="{StaticResource SectionLabel}" Margin="10,0,0,0" />
+                        <TextBlock Text="{Binding ClockText}" Style="{StaticResource MutedText}" FontSize="10" Margin="0,0,10,0"
+                                   HorizontalAlignment="Right" Visibility="{Binding IsExpanded, Converter={StaticResource Vis}}" />
+                    </Grid>
+                    <ItemsControl ItemsSource="{Binding VisibleIndices}" ItemTemplate="{StaticResource QuoteRowTemplate}" Focusable="False" />
+
+                    <Grid Margin="0,6,0,0">
+                        <TextBlock Text="{DynamicResource L.Watchlist}" Style="{StaticResource SectionLabel}" />
+                        <Button HorizontalAlignment="Right" VerticalAlignment="Bottom" Style="{StaticResource TitleButton}" Width="Auto"
+                                FontFamily="{StaticResource UiFont}" Padding="8,0" Margin="0,0,4,0"
+                                Command="{Binding OpenWatchlistManagerCommand}" ToolTip="{DynamicResource L.Tip.Manage}"
+                                AutomationProperties.Name="Manage watchlist"
+                                Visibility="{Binding IsExpanded, Converter={StaticResource Vis}}">
+                            <TextBlock Text="{DynamicResource L.Edit}" Style="{StaticResource MutedText}" Foreground="{StaticResource AccentBrush}" Margin="8,0" />
+                        </Button>
+                    </Grid>
+                    <ItemsControl ItemsSource="{Binding VisibleWatchlist}" ItemTemplate="{StaticResource QuoteRowTemplate}" Focusable="False" />
+
+                    <TextBlock Text="{DynamicResource L.EmptyWatchlist}" Style="{StaticResource MutedText}" Margin="10,6"
+                               Visibility="{Binding IsWatchlistEmpty, Converter={StaticResource Vis}}" />
+                </StackPanel>
+            </ScrollViewer>
+        </DockPanel>
+    </Border>
+</Window>

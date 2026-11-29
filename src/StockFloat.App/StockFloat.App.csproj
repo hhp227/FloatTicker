@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- WinForms only for NotifyIcon / Screen (research R9, R10) -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Resources\stockfloat.ico</ApplicationIcon>
+    <AssemblyName>StockFloat</AssemblyName>
+    <RootNamespace>StockFloat.App</RootNamespace>
+    <!-- WFO0003 targets WinForms apps; this WPF app declares PerMonitorV2 in app.manifest by design -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Avoid WPF/WinForms type-name clashes; WinForms types are referenced fully qualified -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\StockFloat.Domain\StockFloat.Domain.csproj" />
+    <ProjectReference Include="..\StockFloat.Data\StockFloat.Data.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
+    <PackageReference Include="Serilog" Version="4.4.1" />
+    <PackageReference Include="Serilog.Extensions.Logging" Version="11.0.0" />
+    <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Resources\stockfloat.ico" />
+  </ItemGroup>
+
+</Project>
