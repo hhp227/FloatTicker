@@ -1,0 +1,23 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+packages/
+TestResults/
+*.binlog
+
+# IDE / OS
+.idea/
+.vscode/
+*.swp
+*.tmp
+Thumbs.db
+.DS_Store
+
+# Secrets / local
+.claude/settings.local.json
+*.secrets.*
+secrets.bin
+.env*
