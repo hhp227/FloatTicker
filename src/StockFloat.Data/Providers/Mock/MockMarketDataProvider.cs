@@ -30,7 +30,7 @@ public sealed record MockProviderOptions
 /// Demo data provider: seeded random walk around plausible base prices (research R12). Never presented as real
 /// quotes — <see cref="ProviderCapabilities.IsMock"/> makes the UI show a DEMO badge (FR-023a).
 /// </summary>
-public sealed class MockMarketDataProvider : IMarketDataProvider, IIntradayHistorySource
+public sealed class MockMarketDataProvider : IMarketDataProvider, IIntradayHistorySource, IPriceHistorySource
 {
     public const string ProviderId = ProviderRegistry.MockId;
 
@@ -259,6 +259,45 @@ public sealed class MockMarketDataProvider : IMarketDataProvider, IIntradayHisto
             }
 
             return Task.FromResult<IReadOnlyList<PricePoint>>(points);
+        }
+    }
+
+    /// <summary>DEMO multi-day history: a random walk that ends at the current demo price.</summary>
+    public Task<IReadOnlyList<PricePoint>?> GetHistoryAsync(Instrument instrument, ChartRange range, CancellationToken ct)
+    {
+        var (count, step, volatility) = range switch
+        {
+            ChartRange.Week => (7 * 24 * 4, TimeSpan.FromMinutes(15), 0.003),
+            ChartRange.Month => (31, TimeSpan.FromDays(1), 0.025),
+            ChartRange.ThreeMonths => (92, TimeSpan.FromDays(1), 0.025),
+            ChartRange.Year => (365, TimeSpan.FromDays(1), 0.025),
+            ChartRange.All => (365 * 8, TimeSpan.FromDays(1), 0.025),
+            _ => (0, TimeSpan.Zero, 0.0),
+        };
+        if (count == 0)
+        {
+            return Task.FromResult<IReadOnlyList<PricePoint>?>(null);
+        }
+
+        lock (_gate)
+        {
+            if (!IsSupported(instrument.Symbol))
+            {
+                return Task.FromResult<IReadOnlyList<PricePoint>?>([]);
+            }
+
+            var state = GetOrCreateState(instrument.Symbol, instrument.Name);
+            var now = _time.GetUtcNow();
+            var price = (double)state.Price;
+            var points = new PricePoint[count];
+#pragma warning disable CA5394 // demo data
+            for (var i = count - 1; i >= 0; i--)
+            {
+                points[i] = new PricePoint(now - (step * (count - 1 - i)), Math.Round((decimal)Math.Max(0.01, price), 2));
+                price /= 1 + ((_random.NextDouble() - 0.49) * 2 * volatility);
+            }
+#pragma warning restore CA5394
+            return Task.FromResult<IReadOnlyList<PricePoint>?>(points);
         }
     }
 

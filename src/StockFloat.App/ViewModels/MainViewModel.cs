@@ -58,6 +58,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         _market.QuotesChanged += OnQuotesChanged;
         _market.StatusChanged += OnStatusChanged;
+        _settings.Changed += OnSettingsChanged;
         if (settings.WasReset)
         {
             Status.ShowNotice("Status.SettingsReset", time.GetUtcNow());
@@ -162,6 +163,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         _market.QuotesChanged -= OnQuotesChanged;
         _market.StatusChanged -= OnStatusChanged;
+        _settings.Changed -= OnSettingsChanged;
         Localizer.Current.LanguageChanged -= OnLanguageChanged;
     }
 
@@ -181,6 +183,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     [RelayCommand]
     private void OpenWatchlistManager() => _windows.OpenWatchlistManager();
+
+    [RelayCommand]
+    private void OpenChart(QuoteRowViewModel? row)
+    {
+        if (row is not null)
+        {
+            _windows.OpenChart(row);
+        }
+    }
 
     [RelayCommand]
     private void Hide() => _windows.HideMain();
@@ -209,6 +220,20 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             ApplyQuotes(quotes);
             RefreshStatus();
         });
+    }
+
+    /// <summary>Picks up average-cost edits made in the detail chart popup.</summary>
+    private void OnSettingsChanged(object? sender, UserSettings settings) => _ui.Post(ApplyAverageCosts);
+
+    private void ApplyAverageCosts()
+    {
+        foreach (var item in _settings.Current.Watchlist)
+        {
+            if (_rows.TryGetValue(item.Symbol, out var row))
+            {
+                row.SetAverageCost(item.AverageCost);
+            }
+        }
     }
 
     private void OnStatusChanged(object? sender, EventArgs e) => _ui.Post(RefreshStatus);
@@ -276,6 +301,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 _rows[item.Symbol] = new QuoteRowViewModel(new Instrument(item.Symbol, InstrumentKind.Stock), _clock);
             }
         }
+
+        ApplyAverageCosts();
     }
 
     private void RebuildVisibleRows()

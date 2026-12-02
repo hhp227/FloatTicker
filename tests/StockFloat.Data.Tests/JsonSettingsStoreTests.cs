@@ -44,7 +44,7 @@ public sealed class JsonSettingsStoreTests : IDisposable
             ProviderId = "finnhub",
             Window = new WindowSettings { Mini = new WindowPlacement(10, 20, 240, 200), Expanded = new WindowPlacement(30, 40, 320, 400) },
             Indices = [new IndexPreference("IXIC", true), new IndexPreference("SPX", true)],
-            Watchlist = [new WatchlistItem(Guid.NewGuid(), "MU", 0, IsVisible: false, ShowInMini: false)],
+            Watchlist = [new WatchlistItem(Guid.NewGuid(), "MU", 0, IsVisible: false, ShowInMini: false, AverageCost: 123.4567m)],
         };
 
         store.Save(settings);

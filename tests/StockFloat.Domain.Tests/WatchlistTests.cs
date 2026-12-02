@@ -122,6 +122,31 @@ public class WatchlistTests
     }
 
     [Fact]
+    public void SetAverageCost_SetsAndClears()
+    {
+        var items = Defaults();
+        var set = Watchlist.SetAverageCost(items, items[1].Id, 12.34m);
+        var cleared = Watchlist.SetAverageCost(set.Items, items[1].Id, null);
+
+        Assert.True(set.Succeeded);
+        Assert.Equal(12.34m, set.Items[1].AverageCost);
+        Assert.Null(set.Items[0].AverageCost);
+        Assert.Null(cleared.Items[1].AverageCost);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    public void SetAverageCost_RejectsNonPositive(int value)
+    {
+        var items = Defaults();
+        var change = Watchlist.SetAverageCost(items, items[0].Id, value);
+
+        Assert.Equal(WatchlistError.InvalidAverageCost, change.Error);
+        Assert.Same(items, change.Items);
+    }
+
+    [Fact]
     public void Defaults_ChartSoxlAndNvda()
     {
         Assert.Equal(["SOXL", "NVDA"], Watchlist.RestoreDefaults().Where(i => i.ShowChart).Select(i => i.Symbol));

@@ -38,7 +38,10 @@
                 <!-- hairline separator between rows (hidden above the first row) -->
                 <Border x:Name="Separator" Height="1" Margin="10,0" Background="{StaticResource SeparatorBrush}" />
                 <Border x:Name="Row" CornerRadius="10" Padding="10,7,10,7" Margin="0,1" Background="Transparent"
-                        ToolTip="{Binding ToolTipText}" AutomationProperties.Name="{Binding DisplayName}">
+                        ToolTip="{Binding ToolTipText}" AutomationProperties.Name="{Binding DisplayName}" Cursor="Hand">
+                    <Border.InputBindings>
+                        <MouseBinding MouseAction="LeftClick" Command="{Binding DataContext.OpenChartCommand, ElementName=Root}" CommandParameter="{Binding}" />
+                    </Border.InputBindings>
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -59,6 +62,13 @@
                                     Visibility="{Binding StatusBadge, Converter={StaticResource Vis}}">
                                 <TextBlock Text="{Binding StatusBadge}" Style="{StaticResource BadgeText}" FontSize="8.5"
                                            Foreground="{StaticResource WarningBrush}" />
+                            </Border>
+                            <!-- return vs. my average cost (set in the detail chart) -->
+                            <Border Style="{StaticResource Badge}" Margin="7,1,0,0" Background="{StaticResource PillBackgroundBrush}"
+                                    Visibility="{Binding CostReturnText, Converter={StaticResource Vis}}">
+                                <TextBlock Text="{Binding CostReturnText}" Style="{StaticResource BadgeText}" FontSize="9.5"
+                                           Typography.NumeralAlignment="Tabular"
+                                           Foreground="{Binding CostDirection, Converter={StaticResource DirectionBrush}}" />
                             </Border>
                         </StackPanel>
 
@@ -100,7 +110,10 @@
         <!-- Chart card (expanded mode): ticker + change, name, area chart over previous-close baseline, big price -->
         <DataTemplate x:Key="ChartCardTemplate" DataType="{x:Type vm:QuoteRowViewModel}">
             <Border x:Name="Card" CornerRadius="14" Background="{StaticResource PanelBackgroundBrush}" Padding="12,10,12,10" Margin="4,0"
-                    ToolTip="{Binding ToolTipText}" AutomationProperties.Name="{Binding DisplayName, StringFormat='{}{0} chart'}">
+                    ToolTip="{Binding ToolTipText}" AutomationProperties.Name="{Binding DisplayName, StringFormat='{}{0} chart'}" Cursor="Hand">
+                <Border.InputBindings>
+                    <MouseBinding MouseAction="LeftClick" Command="{Binding DataContext.OpenChartCommand, ElementName=Root}" CommandParameter="{Binding}" />
+                </Border.InputBindings>
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />

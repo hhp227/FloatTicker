@@ -11,6 +11,8 @@ using StockFloat.App.Views;
 using StockFloat.Data.Logging;
 using StockFloat.Data.Persistence;
 using StockFloat.Data.Providers.Finnhub;
+using StockFloat.Data.Providers.Kis;
+using StockFloat.Data.Providers.Toss;
 using StockFloat.Data.Providers;
 using StockFloat.Data.Providers.Mock;
 using StockFloat.Data.Services;
@@ -98,6 +100,7 @@ public partial class App : Application
             var tray = _services.GetRequiredService<TrayIconService>();
             tray.IsMainVisible = () => main.IsVisible;
             _services.GetRequiredService<ConnectivityMonitor>();
+            _services.GetRequiredService<CostAlertService>();
             main.Show();
 
             var market = _services.GetRequiredService<MarketDataService>();
@@ -140,6 +143,13 @@ public partial class App : Application
             registry.Register(new ProviderRegistration(FinnhubMarketDataProvider.ProviderId, "Finnhub", RequiresApiKey: true,
                 key => new FinnhubMarketDataProvider(key!, sp.GetRequiredService<HttpClient>(), time,
                     loggerFactory: sp.GetRequiredService<ILoggerFactory>())));
+            registry.Register(new ProviderRegistration(KisMarketDataProvider.ProviderId, "한국투자증권 KIS (APPKEY:APPSECRET)", RequiresApiKey: true,
+                key => new KisMarketDataProvider(key!, sp.GetRequiredService<HttpClient>(), time,
+                    tokenCache: new DpapiKisTokenCache(),
+                    loggerFactory: sp.GetRequiredService<ILoggerFactory>())));
+            registry.Register(new ProviderRegistration(TossMarketDataProvider.ProviderId, "토스증권 (CLIENTID:CLIENTSECRET)", RequiresApiKey: true,
+                key => new TossMarketDataProvider(key!, sp.GetRequiredService<HttpClient>(), time,
+                    loggerFactory: sp.GetRequiredService<ILoggerFactory>())));
             return registry;
         });
         services.AddSingleton(sp => new MarketDataService(
@@ -154,6 +164,7 @@ public partial class App : Application
         services.AddSingleton<MainWindow>();
         services.AddSingleton<TrayIconService>();
         services.AddSingleton<ConnectivityMonitor>();
+        services.AddSingleton<CostAlertService>();
         services.AddTransient<SettingsViewModel>();
         services.AddTransient<SettingsWindow>();
         services.AddTransient<WatchlistManagerViewModel>();

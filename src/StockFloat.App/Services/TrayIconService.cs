@@ -51,6 +51,7 @@ public sealed class TrayIconService : IDisposable
             ContextMenuStrip = menu,
             Visible = true,
         };
+        _icon.BalloonTipClicked += (_, _) => _windows.ShowMain();
         _icon.MouseClick += (_, e) =>
         {
             if (e.Button == Forms.MouseButtons.Left)
@@ -61,6 +62,10 @@ public sealed class TrayIconService : IDisposable
     }
 
     public Func<bool>? IsMainVisible { get; set; }
+
+    /// <summary>Shows a Windows notification (toast) from the tray icon.</summary>
+    public void Notify(string title, string text) =>
+        _icon.ShowBalloonTip(10_000, title, text, Forms.ToolTipIcon.Info);
 
     public void Dispose()
     {

@@ -1,3 +1,4 @@
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using StockFloat.App.Localization;
@@ -8,6 +9,7 @@ using StockFloat.Data.Providers;
 using StockFloat.Data.Services;
 using StockFloat.Domain.Enums;
 using StockFloat.Domain.Interfaces;
+using StockFloat.Domain.Services;
 
 namespace StockFloat.App.ViewModels;
 
@@ -50,10 +52,39 @@ public sealed partial class SettingsViewModel : ObservableObject
         Providers = registry.Registrations.Select(r => new ProviderOption(r.Id, r.DisplayName, r.RequiresApiKey)).ToList();
         SelectedProvider = Providers.FirstOrDefault(p => string.Equals(p.Id, settings.Current.ProviderId, StringComparison.OrdinalIgnoreCase))
                            ?? Providers.First(p => p.Id == ProviderRegistry.MockId);
+        CostAlertEnabled = settings.Current.CostAlertEnabled;
+        CostAlertThresholdText = settings.Current.CostAlertThresholdPercent.ToString("0.##", CultureInfo.InvariantCulture);
         UpdateKeyStatus();
     }
 
     public IReadOnlyList<ProviderOption> Providers { get; }
+
+    [ObservableProperty] public partial bool CostAlertEnabled { get; set; }
+
+    partial void OnCostAlertEnabledChanged(bool value) => _settings.Update(s => s with { CostAlertEnabled = value });
+
+    /// <summary>The ± band in percent as typed; saved when it is a valid number.</summary>
+    [ObservableProperty] public partial string CostAlertThresholdText { get; set; } = string.Empty;
+
+    [ObservableProperty] public partial string? CostAlertError { get; private set; }
+
+    partial void OnCostAlertThresholdTextChanged(string value)
+    {
+        var text = value.Trim().TrimEnd('%').Trim();
+        if (decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var percent)
+            && CostAlertTracker.IsValidThreshold(percent))
+        {
+            CostAlertError = null;
+            if (percent != _settings.Current.CostAlertThresholdPercent)
+            {
+                _settings.Update(s => s with { CostAlertThresholdPercent = percent });
+            }
+        }
+        else
+        {
+            CostAlertError = L.Get("Settings.CostAlertInvalid");
+        }
+    }
 
     public IReadOnlyList<LanguageOption> Languages { get; }
 

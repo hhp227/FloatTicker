@@ -44,6 +44,7 @@ public sealed class MarketDataService : IAsyncDisposable
     private readonly HashSet<string> _dirty = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, PriceHistory> _history = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _providerLock = new(1, 1);
+    private readonly Dictionary<string, (DateTimeOffset At, IReadOnlyList<PricePoint> Points)> _rangeCache = new(StringComparer.Ordinal);
 
     private List<Instrument> _instruments = [];
     private IMarketDataProvider? _provider;
@@ -105,6 +106,43 @@ public sealed class MarketDataService : IAsyncDisposable
             return _history.TryGetValue(symbol, out var h) ? h.Snapshot() : [];
         }
     }
+
+    /// <summary>
+    /// Multi-day chart history from the current provider (detail chart). Null when the provider does not offer the
+    /// range; results are cached briefly so switching ranges back and forth does not refetch.
+    /// </summary>
+    public async Task<IReadOnlyList<PricePoint>?> GetRangeHistoryAsync(Instrument instrument, ChartRange range, CancellationToken ct)
+    {
+        var provider = _provider;
+        if (provider is not IPriceHistorySource source)
+        {
+            return null;
+        }
+
+        var key = (ProviderId ?? string.Empty) + "|" + instrument.Symbol.ToUpperInvariant() + "|" + range;
+        var now = _time.GetUtcNow();
+        lock (_gate)
+        {
+            if (_rangeCache.TryGetValue(key, out var cached) && now - cached.At < RangeCacheTtl(range))
+            {
+                return cached.Points;
+            }
+        }
+
+        var points = await source.GetHistoryAsync(instrument, range, ct).ConfigureAwait(false);
+        if (points is { Count: > 0 } && ReferenceEquals(provider, _provider))
+        {
+            lock (_gate)
+            {
+                _rangeCache[key] = (now, points);
+            }
+        }
+
+        return points;
+    }
+
+    private static TimeSpan RangeCacheTtl(ChartRange range) =>
+        range == ChartRange.Week ? TimeSpan.FromMinutes(2) : TimeSpan.FromMinutes(15);
 
     public async Task StartAsync(string? providerId, CancellationToken ct)
     {

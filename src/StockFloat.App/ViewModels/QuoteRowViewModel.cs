@@ -65,6 +65,20 @@ public sealed partial class QuoteRowViewModel : ObservableObject
     /// <summary>Second line, right: "+3.79  +2.11%".</summary>
     [ObservableProperty] public partial string ChangeSummaryText { get; private set; } = string.Empty;
 
+    /// <summary>The user's average cost for this symbol (watchlist only); null when not set.</summary>
+    public decimal? AverageCost { get; private set; }
+
+    /// <summary>"Avg +12.34%" — current price vs. the user's average cost; empty when no cost or no price.</summary>
+    [ObservableProperty] public partial string CostReturnText { get; private set; } = string.Empty;
+
+    [ObservableProperty] public partial PriceDirection CostDirection { get; private set; }
+
+    public void SetAverageCost(decimal? averageCost)
+    {
+        AverageCost = averageCost is > 0m ? averageCost : null;
+        UpdateCostReturn();
+    }
+
     public void Apply(Quote quote)
     {
         Quote = quote;
@@ -104,6 +118,22 @@ public sealed partial class QuoteRowViewModel : ObservableObject
         ChangeSummaryText = quote.HasValue && quote.Change is not null
             ? ChangeText + "  " + ChangePercentText
             : quote.HasValue ? string.Empty : QuoteFormatter.StatusName(quote);
+        UpdateCostReturn();
+    }
+
+    private void UpdateCostReturn()
+    {
+        if (AverageCost is { } cost && Quote.Price is { } price)
+        {
+            var diff = price - cost;
+            CostDirection = diff switch { > 0m => PriceDirection.Up, < 0m => PriceDirection.Down, _ => PriceDirection.Flat };
+            CostReturnText = L.Get("Detail.AvgShort") + " " + QuoteFormatter.Percent(Math.Round(diff / cost * 100m, 2));
+        }
+        else
+        {
+            CostDirection = PriceDirection.Flat;
+            CostReturnText = string.Empty;
+        }
     }
 
     /// <summary>Re-renders all text after a language change.</summary>

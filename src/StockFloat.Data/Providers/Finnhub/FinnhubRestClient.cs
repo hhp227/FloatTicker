@@ -10,20 +10,6 @@ using StockFloat.Data.Providers.Finnhub.Dtos;
 
 namespace StockFloat.Data.Providers.Finnhub;
 
-public enum RestFailure
-{
-    None = 0,
-    RateLimited,
-    AuthFailed,
-    Error,
-}
-
-public sealed record RestResult<T>(T? Value, RestFailure Failure = RestFailure.None, string? Reason = null, DateTimeOffset? RetryAt = null)
-    where T : class
-{
-    public bool Succeeded => Failure == RestFailure.None && Value is not null;
-}
-
 /// <summary>
 /// Finnhub REST (https://finnhub.io/api/v1/). The key is sent only in the <c>X-Finnhub-Token</c> header, never in
 /// the URL (research R2). All failures are returned as values — no exceptions (contract C1).

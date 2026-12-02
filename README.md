@@ -31,7 +31,7 @@ WPF only runs on Windows. The Domain/Data test projects target plain `net10.0`.
 
 | Flag | Effect |
 |---|---|
-| `--provider=mock\|finnhub` | Choose the data source for this run. Without an API key the app falls back to demo data |
+| `--provider=mock\|finnhub\|kis\|toss` | Choose the data source for this run. Without an API key the app falls back to demo data |
 | `--mock-scenario=disconnect\|stall\|ratelimit\|auth\|unsupported:SOX` | Reproduce failure states with demo data ([quickstart §4](specs/001-stockfloat-mvp/quickstart.md)) |
 | `--reset-settings` | Back up the settings file and start from defaults |
 
@@ -57,12 +57,52 @@ On Finnhub's free plan, indices are expected to be unavailable. They are shown a
 prices. Daily volume is also not available (`—`). See [research R1/R2](specs/001-stockfloat-mvp/research.md),
 including what has and has not been verified yet.
 
+## Real market data (한국투자증권 KIS)
+
+1. Get an app key and app secret from [KIS Developers](https://apiportal.koreainvestment.com/) (a KIS account is required).
+2. Open **Settings → Data source → 한국투자증권 KIS** and enter both values as one string: `APPKEY:APPSECRET`. You can instead
+   set the environment variable `STOCKFLOAT_KIS_API_KEY` to the same `APPKEY:APPSECRET` value.
+
+| Data | How KIS provides it |
+|---|---|
+| US stocks/ETFs | WebSocket `HDFSCNT0` (해외주식 실시간지연체결가). For US listings this has a 0-minute delay |
+| IXIC / NDX / SOX / SPX | REST `FHKST03030200` (해외지수분봉조회) as `COMP` / `NDX` / `SOX` / `SPX`, polled every 5 s during the regular session. KIS has no realtime WebSocket feed for overseas indices |
+| DJI | Not in the KIS overseas index list. Shown as `N/A` |
+
+- **Access token.** KIS sends a KakaoTalk notice every time a token is issued, so the token (valid about 24 h) is cached
+  in `%LOCALAPPDATA%\StockFloat\kis-token.bin` (DPAPI) and reused across restarts.
+- **Ticker lookup.** KIS has no free-text US search, so adding a ticker checks the exact symbol on NASDAQ, NYSE and AMEX.
+- **Not yet verified with a real key:** the timezone of index minute-bar timestamps (the code accepts either US Eastern
+  or Korea time) and the exact KIS error codes for rate limits and expired tokens.
+
+## Real market data (토스증권)
+
+1. In Toss Securities WTS, go to **Settings → Open API** to get a client ID (`tsck_…`) and a client secret (`tssk_…`).
+   Under **Allowed IPs**, add the public IP address of this PC.
+2. Open **Settings → Data source → 토스증권** and enter both values as one string: `CLIENTID:CLIENTSECRET`. You can
+   instead set the environment variable `STOCKFLOAT_TOSS_API_KEY` to the same value.
+
+| Data | How Toss provides it |
+|---|---|
+| US and Korean stocks/ETFs (e.g. `NVDA`, `005930`) | `GET /api/v1/prices`, polled every second with all watched symbols in one request. Prices cover Toss's US day, pre-, regular and after-market sessions |
+| Previous close (change %) | `GET /api/v1/candles?interval=1d`, refreshed every 30 min. For US stocks a business day starts at 20:00 New York, when Toss's day market opens |
+| Intraday chart | `GET /api/v1/candles?interval=1m`, current trading day |
+| IXIC / NDX / SOX / SPX / DJI | Toss has no US index quotes (only KOSPI/KOSDAQ). Shown as `N/A`, not replaced by ETF prices |
+
+- **Access token.** Each client has only one valid token at a time, and issuing a new one immediately invalidates the
+  old one. The app reuses its token until close to expiry (about 24 h). If another program uses the same client ID,
+  the two will keep invalidating each other's tokens.
+- **Ticker lookup.** Toss has no free-text search, so adding a ticker checks the exact symbol (`GET /api/v1/stocks`)
+  and shows the stock's Korean name and market.
+- **Volume** is not shown (`—`). A WebSocket feed (`trade:us`/`trade:kr`) also exists; this provider does not use it yet.
+
 ### Where things are stored
 
 | What | Where |
 |---|---|
 | Settings, window position, watchlist | `%LOCALAPPDATA%\StockFloat\settings.json` |
 | API keys | `%LOCALAPPDATA%\StockFloat\secrets.bin` (DPAPI, current Windows user only) |
+| KIS access token | `%LOCALAPPDATA%\StockFloat\kis-token.bin` (DPAPI, current Windows user only) |
 | Logs (7 days, secrets masked) | `%LOCALAPPDATA%\StockFloat\logs\` |
 
 ## Architecture
@@ -70,7 +110,7 @@ including what has and has not been verified yet.
 ```text
 src/StockFloat.App     WPF + MVVM (CommunityToolkit.Mvvm), DI, Serilog, tray (WinForms NotifyIcon)
         │  talks only to MarketDataService / SettingsService
-src/StockFloat.Data    MarketDataService, providers (Mock, Finnhub), JSON settings, DPAPI secrets, networking
+src/StockFloat.Data    MarketDataService, providers (Mock, Finnhub, KIS, Toss), JSON settings, DPAPI secrets, networking
         │  implements
 src/StockFloat.Domain  Models, IMarketDataProvider, status/session/watchlist/placement rules (no dependencies)
 ```

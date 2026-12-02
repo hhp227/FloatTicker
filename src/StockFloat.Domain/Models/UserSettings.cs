@@ -20,6 +20,12 @@ public sealed record UserSettings
     public string MarketTimeZoneId { get; init; } = "America/New_York";
     public string ProviderId { get; init; } = "mock";
     public WindowSettings Window { get; init; } = new();
+
+    /// <summary>Notify when a watchlist price comes within <see cref="CostAlertThresholdPercent"/> of the user's average cost.</summary>
+    public bool CostAlertEnabled { get; init; }
+
+    /// <summary>Band around the average cost, in percent (e.g. 1 = within ±1%).</summary>
+    public decimal CostAlertThresholdPercent { get; init; } = CostAlertTracker.DefaultThresholdPercent;
     public IReadOnlyList<IndexPreference> Indices { get; init; } = DefaultInstruments.DefaultIndexPreferences;
     public IReadOnlyList<WatchlistItem> Watchlist { get; init; } = DefaultInstruments.CreateDefaultWatchlist();
 
@@ -46,6 +52,14 @@ public sealed record WindowPlacement(double Left, double Top, double Width, doub
 }
 
 /// <param name="ShowChart">Show as a chart card in expanded mode (US8; the first two are shown).</param>
-public sealed record WatchlistItem(Guid Id, string Symbol, int DisplayOrder, bool IsVisible = true, bool ShowInMini = true, bool ShowChart = false);
+/// <param name="AverageCost">The user's average purchase price per share; null when not set.</param>
+public sealed record WatchlistItem(
+    Guid Id,
+    string Symbol,
+    int DisplayOrder,
+    bool IsVisible = true,
+    bool ShowInMini = true,
+    bool ShowChart = false,
+    decimal? AverageCost = null);
 
 public sealed record IndexPreference(string Symbol, bool ShowInMini);

@@ -9,6 +9,7 @@ public enum WatchlistError
     DuplicateSymbol,
     LimitReached,
     NotFound,
+    InvalidAverageCost,
 }
 
 public sealed record WatchlistChange(IReadOnlyList<WatchlistItem> Items, WatchlistError Error = WatchlistError.None)
@@ -80,6 +81,12 @@ public static class Watchlist
 
     public static WatchlistChange SetShowChart(IReadOnlyList<WatchlistItem> items, Guid id, bool showChart) =>
         Update(items, id, i => i with { ShowChart = showChart });
+
+    /// <summary>Sets (or clears with null) the user's average cost; non-positive values are rejected.</summary>
+    public static WatchlistChange SetAverageCost(IReadOnlyList<WatchlistItem> items, Guid id, decimal? averageCost) =>
+        averageCost is <= 0m
+            ? new(items, WatchlistError.InvalidAverageCost)
+            : Update(items, id, i => i with { AverageCost = averageCost });
 
     public static IReadOnlyList<WatchlistItem> RestoreDefaults() => DefaultInstruments.CreateDefaultWatchlist();
 
