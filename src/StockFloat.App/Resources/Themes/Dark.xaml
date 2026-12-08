@@ -16,6 +16,11 @@
     <SolidColorBrush x:Key="DownBrush" Color="#FF018EFF" />
     <!-- Average-cost line/tag on the detail chart -->
     <SolidColorBrush x:Key="AverageCostBrush" Color="#FF30D158" />
+    <!-- Detail chart: moving-average lines and extended-hours shading -->
+    <SolidColorBrush x:Key="ChartLine1Brush" Color="#FFFF9F0A" />
+    <SolidColorBrush x:Key="ChartLine2Brush" Color="#FFBF5AF2" />
+    <SolidColorBrush x:Key="ChartLine3Brush" Color="#FF64D2FF" />
+    <SolidColorBrush x:Key="ExtendedHoursBrush" Color="#1AFFFFFF" />
     <SolidColorBrush x:Key="SuccessBrush" Color="#FF30D158" />
     <SolidColorBrush x:Key="ErrorBrush" Color="#FFFF453A" />
     <SolidColorBrush x:Key="FlatBrush" Color="#FF8E8E93" />

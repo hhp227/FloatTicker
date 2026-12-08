@@ -34,6 +34,9 @@ public sealed record UserSettings
     public bool? YahooIndicesSetting { get; init; }
     public WindowSettings Window { get; init; } = new();
 
+    /// <summary>Detail chart overlays (volume, moving averages, extended-hours shading).</summary>
+    public ChartSettings Chart { get; init; } = new();
+
     /// <summary>Notify when a watchlist price comes within <see cref="CostAlertThresholdPercent"/> of the user's average cost.</summary>
     public bool CostAlertEnabled { get; init; }
 
@@ -43,6 +46,22 @@ public sealed record UserSettings
     public IReadOnlyList<WatchlistItem> Watchlist { get; init; } = DefaultInstruments.CreateDefaultWatchlist();
 
     public static UserSettings CreateDefault() => new();
+}
+
+/// <summary>Detail chart options. All on by default; an older file without this object gets these defaults.</summary>
+public sealed record ChartSettings
+{
+    /// <summary>Volume bars under the price line.</summary>
+    public bool ShowVolume { get; init; } = true;
+
+    /// <summary>Simple moving-average lines for <see cref="MovingAveragePeriods"/>.</summary>
+    public bool ShowMovingAverages { get; init; } = true;
+
+    /// <summary>Periods in bars of the shown chart (days on 1M and longer), e.g. 5, 20, 60. At most three.</summary>
+    public IReadOnlyList<int> MovingAveragePeriods { get; init; } = MovingAverage.DefaultPeriods;
+
+    /// <summary>Shade pre-market and after-hours parts of intraday US charts.</summary>
+    public bool ShowExtendedHours { get; init; } = true;
 }
 
 public sealed record WindowSettings

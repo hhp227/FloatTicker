@@ -179,6 +179,7 @@ public sealed class TossMarketDataProviderContractTests : MarketDataProviderCont
         var points = await provider.GetIntradayAsync(new Instrument("NVDA", InstrumentKind.Stock), CancellationToken.None);
 
         Assert.Equal([152.85m, 152.8m, 152.69m], points.Select(p => p.Price));
+        Assert.Equal(4731L, points[^1].Volume); // the 152.69 minute bar
         Assert.Equal(2, Handler.Requests.Count(r => r.RequestUri!.AbsolutePath.EndsWith("/candles", StringComparison.Ordinal)));
     }
 
@@ -202,6 +203,20 @@ public sealed class TossMarketDataProviderContractTests : MarketDataProviderCont
 
         // 17:59 → its own bucket; 18:21/18:22/18:23 share one bucket and keep the latest (18:23).
         Assert.Equal([151m, 152.69m], points!.Select(p => p.Price));
+    }
+
+    [Fact]
+    public async Task History_Week_ReportsNewestPagesBeforeTheFullResult()
+    {
+        await using var provider = Create(Key, FakeClockAfterFixtures());
+        var partials = new List<IReadOnlyList<PricePoint>>();
+
+        var points = await ((IPriceHistorySource)provider).GetHistoryAsync(
+            new Instrument("NVDA", InstrumentKind.Stock), ChartRange.Week, partials.Add, CancellationToken.None);
+
+        Assert.NotEmpty(partials); // reported after each page, before the walk is done
+        Assert.Equal(152.69m, partials[0][^1].Price); // the newest bars come first
+        Assert.Equal(points!.Select(p => p.Price), partials[^1].Select(p => p.Price));
     }
 
     /// <summary>Shortly after the newest fake candle, so week/month cut-offs keep all fixture bars.</summary>

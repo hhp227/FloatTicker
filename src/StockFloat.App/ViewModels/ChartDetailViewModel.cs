@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using StockFloat.App.Controls;
 using StockFloat.App.Localization;
 using StockFloat.App.Services;
 using StockFloat.Data.Services;
@@ -24,6 +25,9 @@ public sealed partial class ChartDetailViewModel : ObservableObject, IDisposable
     private readonly MarketDataService _market;
     private readonly MarketSessionCalculator _clock;
     private IReadOnlyList<PricePoint>? _loaded;
+
+    /// <summary>About two years of daily bars, used only to start moving averages at the left edge of 1M/3M/1Y charts.</summary>
+    private IReadOnlyList<PricePoint>? _warmup;
     private CancellationTokenSource? _loadCts;
 
     public ChartDetailViewModel(QuoteRowViewModel row, MarketSessionCalculator clock, SettingsService settings, MarketDataService market)
@@ -47,7 +51,10 @@ public sealed partial class ChartDetailViewModel : ObservableObject, IDisposable
         var item = FindItem();
         SupportsAverageCost = item is not null;
         AverageCost = item?.AverageCost;
+        ApplyChartSettings(settings.Current.Chart);
         row.PropertyChanged += OnRowChanged;
+        settings.Changed += OnSettingsChanged;
+        _ = PrefetchWeekAsync();
         Recompute();
         UpdateChart();
     }
@@ -123,8 +130,97 @@ public sealed partial class ChartDetailViewModel : ObservableObject, IDisposable
     /// <summary>Footer: which period the chart covers.</summary>
     [ObservableProperty] public partial string ChartCaption { get; private set; } = string.Empty;
 
+    /// <summary>Chart toggles (also in Settings); changes are saved and apply to every open chart.</summary>
+    [ObservableProperty] public partial bool ShowVolume { get; set; }
+
+    [ObservableProperty] public partial bool ShowMovingAverages { get; set; }
+
+    [ObservableProperty] public partial bool ShowExtendedHours { get; set; }
+
+    /// <summary>Moving-average lines for the shown points (empty when off).</summary>
+    [ObservableProperty] public partial IReadOnlyList<ChartLine>? ChartLines { get; private set; }
+
+    /// <summary>Per point: outside US regular hours (intraday ranges only); null when shading is off or not applicable.</summary>
+    [ObservableProperty] public partial IReadOnlyList<bool>? ChartExtendedHours { get; private set; }
+
+    /// <summary>"5, 20, 60" as typed in the indicators panel; saved when valid.</summary>
+    [ObservableProperty] public partial string MovingAveragePeriodsText { get; set; } = string.Empty;
+
+    [ObservableProperty] public partial string? MovingAveragePeriodsError { get; private set; }
+
+    partial void OnMovingAveragePeriodsTextChanged(string value)
+    {
+        if (!MovingAverage.TryParsePeriods(value, out var periods))
+        {
+            MovingAveragePeriodsError = Localizer.Current.Get("Detail.IndicatorPeriodsInvalid");
+            return;
+        }
+
+        MovingAveragePeriodsError = null;
+        if (!periods.SequenceEqual(_settings.Current.Chart.MovingAveragePeriods))
+        {
+            SaveChart(c => c with { MovingAveragePeriods = periods });
+        }
+    }
+
+    partial void OnShowVolumeChanged(bool value) => SaveChart(c => c with { ShowVolume = value });
+
+    partial void OnShowMovingAveragesChanged(bool value)
+    {
+        SaveChart(c => c with { ShowMovingAverages = value });
+        _ = EnsureWarmupAsync();
+        UpdateOverlays();
+    }
+
+    partial void OnShowExtendedHoursChanged(bool value)
+    {
+        SaveChart(c => c with { ShowExtendedHours = value });
+        UpdateOverlays();
+    }
+
+    private bool _applyingSettings;
+
+    private void SaveChart(Func<ChartSettings, ChartSettings> change)
+    {
+        if (!_applyingSettings)
+        {
+            _settings.Update(s => s with { Chart = change(s.Chart) });
+        }
+    }
+
+    private void ApplyChartSettings(ChartSettings chart)
+    {
+        _applyingSettings = true;
+        try
+        {
+            ShowVolume = chart.ShowVolume;
+            ShowMovingAverages = chart.ShowMovingAverages;
+            ShowExtendedHours = chart.ShowExtendedHours;
+
+            // Keep what the user is typing (even if not yet valid) unless it means something else than the saved periods.
+            if (!MovingAverage.TryParsePeriods(MovingAveragePeriodsText, out var typed) || !typed.SequenceEqual(chart.MovingAveragePeriods))
+            {
+                if (MovingAveragePeriodsError is null)
+                {
+                    MovingAveragePeriodsText = string.Join(", ", chart.MovingAveragePeriods);
+                }
+            }
+        }
+        finally
+        {
+            _applyingSettings = false;
+        }
+    }
+
+    private void OnSettingsChanged(object? sender, UserSettings settings)
+    {
+        ApplyChartSettings(settings.Chart);
+        UpdateOverlays(); // periods may have changed
+    }
+
     public void Dispose()
     {
+        _settings.Changed -= OnSettingsChanged;
         Row.PropertyChanged -= OnRowChanged;
         _loadCts?.Cancel();
         _loadCts?.Dispose();
@@ -157,6 +253,8 @@ public sealed partial class ChartDetailViewModel : ObservableObject, IDisposable
         _loadCts?.Dispose();
         _loadCts = null;
         _loaded = null;
+        _partial = false;
+        _warmup = null;
         if (option.Range < ChartRange.Week)
         {
             UpdateChart();
@@ -170,13 +268,20 @@ public sealed partial class ChartDetailViewModel : ObservableObject, IDisposable
         ChartCaption = string.Empty;
         RangeChangeText = string.Empty;
         IReadOnlyList<PricePoint>? points;
+        var ui = SynchronizationContext.Current;
         try
         {
-            points = await _market.GetRangeHistoryAsync(new Instrument(Row.Symbol, Row.Kind), option.Range, cts.Token).ConfigureAwait(true);
+            // Paged ranges (1W) arrive newest first: draw what we have after every page instead of waiting for all.
+            points = await _market.GetRangeHistoryAsync(new Instrument(Row.Symbol, Row.Kind), option.Range, cts.Token,
+                partial => Post(ui, () => ShowPartial(cts, partial))).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            return;
         }
         catch (OperationCanceledException)
         {
-            return;
+            points = []; // the data source changed underneath us
         }
         catch (System.Net.Http.HttpRequestException)
         {
@@ -195,7 +300,85 @@ public sealed partial class ChartDetailViewModel : ObservableObject, IDisposable
         }
 
         _loaded = points;
+        _partial = false;
         UpdateChart();
+        await EnsureWarmupAsync().ConfigureAwait(true);
+    }
+
+    /// <summary>True while the chart shows a range that is still loading (older days still to come).</summary>
+    private bool _partial;
+
+    private void ShowPartial(CancellationTokenSource cts, IReadOnlyList<PricePoint> partial)
+    {
+        if (cts.IsCancellationRequested || !ReferenceEquals(_loadCts, cts) || (_loaded is not null && !_partial) || partial.Count < 2)
+        {
+            return; // another range was picked, or the full result is already shown
+        }
+
+        _loaded = partial;
+        _partial = true;
+        UpdateChart();
+    }
+
+    private static void Post(SynchronizationContext? ui, Action action)
+    {
+        if (ui is null)
+        {
+            action();
+        }
+        else
+        {
+            ui.Post(_ => action(), null);
+        }
+    }
+
+    /// <summary>
+    /// The week view is the slow one (~25 pages of minute bars), so it starts loading in the background as soon as the
+    /// detail opens; by the time the user picks 1W it is done or well under way (the service shares the fetch).
+    /// </summary>
+    private async Task PrefetchWeekAsync()
+    {
+        try
+        {
+            await _market.GetRangeHistoryAsync(new Instrument(Row.Symbol, Row.Kind), ChartRange.Week, CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // best effort: the user's own click reports any problem
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+        }
+    }
+
+    /// <summary>
+    /// A 1M/3M/1Y chart alone has too few daily bars for long averages (a 200-day line needs 200 earlier days), so about
+    /// two years of daily bars are loaded once (then cached) to seed them. "All" starts at the listing and needs none.
+    /// </summary>
+    private async Task EnsureWarmupAsync()
+    {
+        if (!ShowMovingAverages || _warmup is not null
+            || SelectedRange is not (ChartRange.Month or ChartRange.ThreeMonths or ChartRange.Year)
+            || _loadCts is not { } cts)
+        {
+            return;
+        }
+
+        try
+        {
+            var history = await _market.GetRangeHistoryAsync(new Instrument(Row.Symbol, Row.Kind), ChartRange.TwoYears, cts.Token)
+                .ConfigureAwait(true);
+            if (!cts.IsCancellationRequested && history is { Count: > 0 })
+            {
+                _warmup = history;
+                UpdateOverlays();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (System.Net.Http.HttpRequestException)
+        {
+        }
     }
 
     private void UpdateChart()
@@ -239,7 +422,8 @@ public sealed partial class ChartDetailViewModel : ObservableObject, IDisposable
             RangeChangeText = QuoteFormatter.Percent(Math.Round(change, 2));
             var format = SelectedRange <= ChartRange.Week ? "MM/dd HH:mm" : "yyyy-MM-dd";
             ChartCaption = _clock.ToMarketTime(p[0].Time).ToString(format, Inv) + " ~ " + _clock.ToMarketTime(p[^1].Time).ToString(format, Inv)
-                           + (SelectedRange <= ChartRange.Week ? " ET" : string.Empty);
+                           + (SelectedRange <= ChartRange.Week ? " ET" : string.Empty)
+                           + (_partial ? " · " + l.Get("Detail.LoadingMore") : string.Empty);
         }
         else
         {
@@ -253,6 +437,41 @@ public sealed partial class ChartDetailViewModel : ObservableObject, IDisposable
     {
         ChartPoints = points;
         ChartBaseline = baseline;
+        UpdateOverlays();
+    }
+
+    private void UpdateOverlays()
+    {
+        var points = ChartPoints;
+        if (points is not { Count: >= 2 })
+        {
+            ChartLines = null;
+            ChartExtendedHours = null;
+            return;
+        }
+
+        ChartLines = ShowMovingAverages ? BuildMovingAverages(points) : null;
+
+        // Shading follows the US session calendar, so only US-dollar listings and indices on intraday ranges get it.
+        ChartExtendedHours = ShowExtendedHours && SelectedRange <= ChartRange.Week && !QuoteFormatter.IsWon(Row.Quote.Currency)
+            ? points.Select(p => _clock.GetSession(p.Time) is MarketSession.PreMarket or MarketSession.AfterHours).ToList()
+            : null;
+    }
+
+    private List<ChartLine> BuildMovingAverages(IReadOnlyList<PricePoint> points)
+    {
+        // 1H shows only the last 60 minutes: the rest of today's minute bars seed its averages (a 50- or 200-bar line
+        // would otherwise barely start). 1M/3M/1Y use the two-year daily warm-up.
+        var history = SelectedRange == ChartRange.Hour ? Row.History : _warmup;
+        var lines = new List<ChartLine>();
+        var periods = _settings.Current.Chart.MovingAveragePeriods;
+        for (var i = 0; i < periods.Count; i++)
+        {
+            var values = MovingAverage.ComputeWithHistory(points, history, periods[i]);
+            lines.Add(new ChartLine("MA" + periods[i].ToString(Inv), values, i));
+        }
+
+        return lines;
     }
 
     /// <summary>Appends the latest live price so long-range charts end at the current price.</summary>

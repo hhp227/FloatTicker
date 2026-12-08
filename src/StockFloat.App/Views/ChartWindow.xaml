@@ -48,6 +48,34 @@
             </Setter>
         </Style>
 
+        <!-- Chart overlay toggle: small pill, filled when on -->
+        <Style x:Key="ToggleChip" TargetType="ToggleButton">
+            <Setter Property="Foreground" Value="{DynamicResource MutedForegroundBrush}" />
+            <Setter Property="FontSize" Value="10.5" />
+            <Setter Property="Margin" Value="4,0,0,0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Bd" CornerRadius="7" Padding="8,2" Background="Transparent"
+                                BorderBrush="{DynamicResource WindowBorderBrush}" BorderThickness="1">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverBackgroundBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PillBackgroundBrush}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="Transparent" />
+                                <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="StatLabel" TargetType="TextBlock" BasedOn="{StaticResource MutedText}">
             <Setter Property="FontSize" Value="10.5" />
         </Style>
@@ -195,10 +223,60 @@
                                VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"
                                Foreground="{Binding ChartDirection, Converter={StaticResource DirectionBrush}}" />
                 </Grid>
+                <!-- "+ Indicators": opens a panel with the chart overlays (saved, shared by every chart window) -->
+                <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
+                    <ToggleButton x:Name="IndicatorsButton" HorizontalAlignment="Right" Content="{DynamicResource L.Detail.Indicators}"
+                                  IsChecked="{Binding IsOpen, ElementName=IndicatorsPopup, Mode=TwoWay}"
+                                  AutomationProperties.Name="Chart indicators">
+                        <ToggleButton.Style>
+                            <Style TargetType="ToggleButton" BasedOn="{StaticResource ToggleChip}">
+                                <Style.Triggers>
+                                    <!-- while open, a click on the button only closes the popup (StaysOpen=False) -->
+                                    <DataTrigger Binding="{Binding IsOpen, ElementName=IndicatorsPopup}" Value="True">
+                                        <Setter Property="IsHitTestVisible" Value="False" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ToggleButton.Style>
+                    </ToggleButton>
+                    <Popup x:Name="IndicatorsPopup" PlacementTarget="{Binding ElementName=IndicatorsButton}" Placement="Bottom"
+                           HorizontalOffset="-150" VerticalOffset="4" StaysOpen="False" AllowsTransparency="True"
+                           PopupAnimation="Fade">
+                        <Border Width="240" Margin="0,0,8,8" CornerRadius="10" Padding="12,8,12,10"
+                                Background="{DynamicResource PanelBackgroundBrush}" BorderBrush="{DynamicResource WindowBorderBrush}"
+                                BorderThickness="1" TextElement.Foreground="{DynamicResource ForegroundBrush}">
+                            <Border.Effect>
+                                <DropShadowEffect BlurRadius="10" ShadowDepth="2" Opacity="0.35" />
+                            </Border.Effect>
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource L.Detail.IndicatorsTitle}" Style="{StaticResource SectionHeader}" />
+                                <CheckBox Content="{DynamicResource L.Detail.IndicatorMovingAverages}" IsChecked="{Binding ShowMovingAverages}" />
+                                <DockPanel Margin="20,2,0,0" IsEnabled="{Binding ShowMovingAverages}">
+                                    <TextBox Text="{Binding MovingAveragePeriodsText, UpdateSourceTrigger=PropertyChanged}" Width="80"
+                                             DockPanel.Dock="Right" HorizontalContentAlignment="Right"
+                                             AutomationProperties.Name="Moving average periods" />
+                                    <TextBlock Text="{DynamicResource L.Detail.IndicatorPeriods}" Style="{StaticResource MutedText}"
+                                               VerticalAlignment="Center" />
+                                </DockPanel>
+                                <TextBlock Text="{Binding MovingAveragePeriodsError}" Foreground="{DynamicResource WarningBrush}" FontSize="10.5"
+                                           Margin="20,3,0,0" TextWrapping="Wrap"
+                                           Visibility="{Binding MovingAveragePeriodsError, Converter={StaticResource Vis}}" />
+                                <TextBlock Text="{DynamicResource L.Detail.IndicatorPeriodsNote}" Style="{StaticResource MutedText}" FontSize="10"
+                                           Margin="20,3,0,4" TextWrapping="Wrap" />
+                                <CheckBox Content="{DynamicResource L.Detail.IndicatorVolume}" IsChecked="{Binding ShowVolume}" />
+                                <CheckBox Content="{DynamicResource L.Detail.IndicatorExtendedHours}" IsChecked="{Binding ShowExtendedHours}" />
+                                <TextBlock Text="{DynamicResource L.Detail.IndicatorExtendedHoursNote}" Style="{StaticResource MutedText}" FontSize="10"
+                                           Margin="20,0,0,0" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                    </Popup>
+                </Grid>
                 <Grid>
                     <ctl:DetailChart Points="{Binding ChartPoints}" Baseline="{Binding ChartBaseline}"
                                      EvenSpacing="{Binding EvenSpacing}" HoverTimeFormat="{Binding HoverTimeFormat}"
                                      AverageCost="{Binding AverageCost}" PriceDecimals="{Binding PriceDecimals}"
+                                     ShowVolume="{Binding ShowVolume}" VolumeLabel="{DynamicResource L.Detail.Volume}"
+                                     Lines="{Binding ChartLines}" ExtendedHours="{Binding ChartExtendedHours}"
                                      AverageCostLabel="{DynamicResource L.Detail.AvgShort}"
                                      HighLabel="{DynamicResource L.Detail.High}"
                                      LowLabel="{DynamicResource L.Detail.Low}"

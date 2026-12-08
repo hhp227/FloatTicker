@@ -160,14 +160,20 @@ public sealed class YahooIndexOverlayProvider : IMarketDataProvider, IReconnecta
         return _inner is IIntradayHistorySource source ? await source.GetIntradayAsync(instrument, ct).ConfigureAwait(false) : [];
     }
 
-    public async Task<IReadOnlyList<PricePoint>?> GetHistoryAsync(Instrument instrument, ChartRange range, CancellationToken ct)
+    public Task<IReadOnlyList<PricePoint>?> GetHistoryAsync(Instrument instrument, ChartRange range, CancellationToken ct) =>
+        GetHistoryAsync(instrument, range, null, ct);
+
+    public async Task<IReadOnlyList<PricePoint>?> GetHistoryAsync(
+        Instrument instrument, ChartRange range, Action<IReadOnlyList<PricePoint>>? onPartial, CancellationToken ct)
     {
         if (IsRouted(instrument))
         {
-            return await _yahoo.GetHistoryAsync(instrument.Symbol, range, ct).ConfigureAwait(false);
+            return await _yahoo.GetHistoryAsync(instrument.Symbol, range, ct).ConfigureAwait(false); // one request: no partials
         }
 
-        return _inner is IPriceHistorySource source ? await source.GetHistoryAsync(instrument, range, ct).ConfigureAwait(false) : null;
+        return _inner is IPriceHistorySource source
+            ? await source.GetHistoryAsync(instrument, range, onPartial, ct).ConfigureAwait(false)
+            : null;
     }
 
     private bool IsRouted(Instrument instrument) =>

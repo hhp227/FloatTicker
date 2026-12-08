@@ -255,12 +255,17 @@ public sealed class MockMarketDataProvider : IMarketDataProvider, IIntradayHisto
                 var t = (double)i / n;
                 var bridge = walk[i] - (t * walk[n]);
                 var price = Math.Max(0.01, start + ((end - start) * t) + bridge);
-                points.Add(new PricePoint(now.AddMinutes(i - n), Math.Round((decimal)price, 2)));
+                points.Add(new PricePoint(now.AddMinutes(i - n), Math.Round((decimal)price, 2), DemoVolume(1_000_000)));
             }
 
             return Task.FromResult<IReadOnlyList<PricePoint>>(points);
         }
     }
+
+    /// <summary>DEMO bar volume around <paramref name="scale"/> (call under the provider lock: Random is not thread-safe).</summary>
+#pragma warning disable CA5394 // demo data
+    private long DemoVolume(int scale) => (long)(scale * (0.3 + _random.NextDouble()));
+#pragma warning restore CA5394
 
     /// <summary>DEMO multi-day history: a random walk that ends at the current demo price.</summary>
     public Task<IReadOnlyList<PricePoint>?> GetHistoryAsync(Instrument instrument, ChartRange range, CancellationToken ct)
@@ -271,6 +276,7 @@ public sealed class MockMarketDataProvider : IMarketDataProvider, IIntradayHisto
             ChartRange.Month => (31, TimeSpan.FromDays(1), 0.025),
             ChartRange.ThreeMonths => (92, TimeSpan.FromDays(1), 0.025),
             ChartRange.Year => (365, TimeSpan.FromDays(1), 0.025),
+            ChartRange.TwoYears => (365 * 2, TimeSpan.FromDays(1), 0.025),
             ChartRange.All => (365 * 8, TimeSpan.FromDays(1), 0.025),
             _ => (0, TimeSpan.Zero, 0.0),
         };
@@ -293,7 +299,8 @@ public sealed class MockMarketDataProvider : IMarketDataProvider, IIntradayHisto
 #pragma warning disable CA5394 // demo data
             for (var i = count - 1; i >= 0; i--)
             {
-                points[i] = new PricePoint(now - (step * (count - 1 - i)), Math.Round((decimal)Math.Max(0.01, price), 2));
+                points[i] = new PricePoint(now - (step * (count - 1 - i)), Math.Round((decimal)Math.Max(0.01, price), 2),
+                    DemoVolume(step >= TimeSpan.FromDays(1) ? 50_000_000 : 3_000_000));
                 price /= 1 + ((_random.NextDouble() - 0.49) * 2 * volatility);
             }
 #pragma warning restore CA5394

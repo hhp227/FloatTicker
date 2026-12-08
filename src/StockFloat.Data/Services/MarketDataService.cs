@@ -45,6 +45,7 @@ public sealed class MarketDataService : IAsyncDisposable
     private readonly Dictionary<string, PriceHistory> _history = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _providerLock = new(1, 1);
     private readonly Dictionary<string, (DateTimeOffset At, IReadOnlyList<PricePoint> Points)> _rangeCache = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, RangeFetch> _rangeFetches = new(StringComparer.Ordinal);
 
     private List<Instrument> _instruments = [];
     private IMarketDataProvider? _provider;
@@ -109,9 +110,12 @@ public sealed class MarketDataService : IAsyncDisposable
 
     /// <summary>
     /// Multi-day chart history from the current provider (detail chart). Null when the provider does not offer the
-    /// range; results are cached briefly so switching ranges back and forth does not refetch.
+    /// range; results are cached briefly so switching ranges back and forth does not refetch. Concurrent requests for
+    /// the same range share one fetch (e.g. a prefetch and the user's click), and <paramref name="onPartial"/> receives
+    /// the series so far while a paged fetch is still running (on any thread).
     /// </summary>
-    public async Task<IReadOnlyList<PricePoint>?> GetRangeHistoryAsync(Instrument instrument, ChartRange range, CancellationToken ct)
+    public async Task<IReadOnlyList<PricePoint>?> GetRangeHistoryAsync(
+        Instrument instrument, ChartRange range, CancellationToken ct, Action<IReadOnlyList<PricePoint>>? onPartial = null)
     {
         var provider = _provider;
         if (provider is not IPriceHistorySource source)
@@ -121,24 +125,127 @@ public sealed class MarketDataService : IAsyncDisposable
 
         var key = (ProviderId ?? string.Empty) + "|" + instrument.Symbol.ToUpperInvariant() + "|" + range;
         var now = _time.GetUtcNow();
+        RangeFetch fetch;
+        IReadOnlyList<PricePoint>? soFar;
         lock (_gate)
         {
             if (_rangeCache.TryGetValue(key, out var cached) && now - cached.At < RangeCacheTtl(range))
             {
                 return cached.Points;
             }
+
+            if (!_rangeFetches.TryGetValue(key, out fetch!))
+            {
+                // The fetch belongs to the service, not the caller: closing the chart must not throw away a page
+                // walk that a later click will want. Only a provider switch cancels it.
+                var token = _providerCts?.Token ?? CancellationToken.None;
+                fetch = new RangeFetch();
+                _rangeFetches[key] = fetch;
+                var started = fetch;
+                fetch.Task = Task.Run(() => FetchRangeAsync(provider, source, instrument, range, key, started, now, token), CancellationToken.None);
+            }
+
+            soFar = fetch.Subscribe(onPartial);
         }
 
-        var points = await source.GetHistoryAsync(instrument, range, ct).ConfigureAwait(false);
-        if (points is { Count: > 0 } && ReferenceEquals(provider, _provider))
+        try
+        {
+            if (soFar is not null)
+            {
+                onPartial!(soFar); // joined a fetch that is already part-way through
+            }
+
+            return await fetch.Task.WaitAsync(ct).ConfigureAwait(false);
+        }
+        finally
         {
             lock (_gate)
             {
-                _rangeCache[key] = (now, points);
+                fetch.Unsubscribe(onPartial);
+            }
+        }
+    }
+
+    private async Task<IReadOnlyList<PricePoint>?> FetchRangeAsync(
+        IMarketDataProvider provider, IPriceHistorySource source, Instrument instrument, ChartRange range, string key,
+        RangeFetch fetch, DateTimeOffset startedAt, CancellationToken ct)
+    {
+        try
+        {
+            var points = await source.GetHistoryAsync(instrument, range, fetch.Report, ct).ConfigureAwait(false);
+            if (points is { Count: > 0 } && ReferenceEquals(provider, _provider))
+            {
+                lock (_gate)
+                {
+                    _rangeCache[key] = (startedAt, points);
+                }
+            }
+
+            return points;
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                if (_rangeFetches.TryGetValue(key, out var current) && ReferenceEquals(current, fetch))
+                {
+                    _rangeFetches.Remove(key);
+                }
+            }
+        }
+    }
+
+    /// <summary>One in-flight history fetch shared by everyone who asked for the same range.</summary>
+    private sealed class RangeFetch
+    {
+        private readonly Lock _lock = new();
+        private readonly List<Action<IReadOnlyList<PricePoint>>> _listeners = [];
+        private IReadOnlyList<PricePoint>? _latest;
+
+        public Task<IReadOnlyList<PricePoint>?> Task { get; set; } = null!;
+
+        /// <returns>The partial series so far (to replay to a late subscriber), or null.</returns>
+        public IReadOnlyList<PricePoint>? Subscribe(Action<IReadOnlyList<PricePoint>>? listener)
+        {
+            if (listener is null)
+            {
+                return null;
+            }
+
+            lock (_lock)
+            {
+                _listeners.Add(listener);
+                return _latest;
             }
         }
 
-        return points;
+        public void Unsubscribe(Action<IReadOnlyList<PricePoint>>? listener)
+        {
+            if (listener is null)
+            {
+                return;
+            }
+
+            lock (_lock)
+            {
+                _listeners.Remove(listener);
+            }
+        }
+
+        public void Report(IReadOnlyList<PricePoint> soFar)
+        {
+            Action<IReadOnlyList<PricePoint>>[] listeners;
+            lock (_lock)
+            {
+                _latest = soFar;
+                listeners = [.. _listeners];
+            }
+
+            foreach (var listener in listeners)
+            {
+                listener(soFar);
+            }
+        }
     }
 
     private static TimeSpan RangeCacheTtl(ChartRange range) =>

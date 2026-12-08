@@ -167,6 +167,9 @@ public sealed class JsonSettingsStore : ISettingsStore, IAsyncDisposable
             Watchlist = watchlist,
             Indices = indices.Count > 0 ? indices : DefaultInstruments.DefaultIndexPreferences,
             Window = s.Window ?? new WindowSettings(),
+            Chart = s.Chart is { } chart
+                ? chart with { MovingAveragePeriods = MovingAverage.Sanitize(chart.MovingAveragePeriods) }
+                : new ChartSettings(),
             MarketTimeZoneId = string.IsNullOrWhiteSpace(s.MarketTimeZoneId) ? "America/New_York" : s.MarketTimeZoneId,
             ProviderId = string.IsNullOrWhiteSpace(s.ProviderId) ? "mock" : s.ProviderId,
             Theme = string.IsNullOrWhiteSpace(s.Theme) ? "Dark" : s.Theme,

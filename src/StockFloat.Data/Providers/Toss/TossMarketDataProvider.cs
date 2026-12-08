@@ -324,7 +324,7 @@ public sealed class TossMarketDataProvider : IMarketDataProvider, IReconnectable
                     break;
                 }
 
-                points.Add(new PricePoint(time, bar.Close.Value));
+                points.Add(new PricePoint(time, bar.Close.Value, VolumeOf(bar)));
             }
 
             before = result.Value.NextBefore;
@@ -337,7 +337,15 @@ public sealed class TossMarketDataProvider : IMarketDataProvider, IReconnectable
         return points.OrderBy(p => p.Time).DistinctBy(p => p.Time).ToList();
     }
 
-    public async Task<IReadOnlyList<PricePoint>?> GetHistoryAsync(Instrument instrument, ChartRange range, CancellationToken ct)
+    public Task<IReadOnlyList<PricePoint>?> GetHistoryAsync(Instrument instrument, ChartRange range, CancellationToken ct) =>
+        GetHistoryAsync(instrument, range, null, ct);
+
+    /// <summary>
+    /// The week view needs ~25 pages of minute bars (one at a time: each page names the next), so it reports the
+    /// downsampled series after every page; the chart shows the latest days at once and grows to the left.
+    /// </summary>
+    public async Task<IReadOnlyList<PricePoint>?> GetHistoryAsync(
+        Instrument instrument, ChartRange range, Action<IReadOnlyList<PricePoint>>? onPartial, CancellationToken ct)
     {
         if (instrument.Kind == InstrumentKind.Index)
         {
@@ -353,14 +361,18 @@ public sealed class TossMarketDataProvider : IMarketDataProvider, IReconnectable
         switch (range)
         {
             case ChartRange.Week:
-                var minutes = await FetchCandlesAsync(instrument.Symbol, "1m", _options.MaxWeekPages, now.AddDays(-7), ct).ConfigureAwait(false);
-                return Downsample(minutes, TimeSpan.FromMinutes(5));
+                var bucket = TimeSpan.FromMinutes(5);
+                var minutes = await FetchCandlesAsync(instrument.Symbol, "1m", _options.MaxWeekPages, now.AddDays(-7), ct,
+                    onPartial is null ? null : soFar => onPartial(Downsample(soFar, bucket))).ConfigureAwait(false);
+                return Downsample(minutes, bucket);
             case ChartRange.Month:
                 return await FetchCandlesAsync(instrument.Symbol, "1d", 1, now.AddMonths(-1), ct).ConfigureAwait(false);
             case ChartRange.ThreeMonths:
                 return await FetchCandlesAsync(instrument.Symbol, "1d", 1, now.AddMonths(-3), ct).ConfigureAwait(false);
             case ChartRange.Year:
                 return await FetchCandlesAsync(instrument.Symbol, "1d", 3, now.AddYears(-1), ct).ConfigureAwait(false);
+            case ChartRange.TwoYears:
+                return await FetchCandlesAsync(instrument.Symbol, "1d", 4, now.AddYears(-2), ct).ConfigureAwait(false);
             case ChartRange.All:
                 return await FetchCandlesAsync(instrument.Symbol, "1d", _options.MaxAllPages, null, ct).ConfigureAwait(false);
             default:
@@ -370,7 +382,8 @@ public sealed class TossMarketDataProvider : IMarketDataProvider, IReconnectable
 
     /// <summary>Pages back through candles (newest first) until <paramref name="since"/> or the page limit.</summary>
     private async Task<IReadOnlyList<PricePoint>> FetchCandlesAsync(
-        string symbol, string interval, int maxPages, DateTimeOffset? since, CancellationToken ct)
+        string symbol, string interval, int maxPages, DateTimeOffset? since, CancellationToken ct,
+        Action<IReadOnlyList<PricePoint>>? onPage = null)
     {
         var points = new List<PricePoint>();
         DateTimeOffset? before = null;
@@ -416,13 +429,18 @@ public sealed class TossMarketDataProvider : IMarketDataProvider, IReconnectable
                     break;
                 }
 
-                points.Add(new PricePoint(time, bar.Close.Value));
+                points.Add(new PricePoint(time, bar.Close.Value, VolumeOf(bar)));
             }
 
             before = result.Value.NextBefore;
             if (reachedStart || before is null)
             {
                 break;
+            }
+
+            if (onPage is not null && points.Count > 0)
+            {
+                onPage(points.OrderBy(p => p.Time).DistinctBy(p => p.Time).ToList());
             }
         }
 
@@ -432,15 +450,18 @@ public sealed class TossMarketDataProvider : IMarketDataProvider, IReconnectable
     private static TimeSpan Clamp(TimeSpan value, TimeSpan min, TimeSpan max) =>
         value < min ? min : value > max ? max : value;
 
-    /// <summary>Keeps the last price in each bucket so a week of minute bars stays light to draw.</summary>
+    /// <summary>Keeps the last price in each bucket (volume summed) so a week of minute bars stays light to draw.</summary>
     private static List<PricePoint> Downsample(IReadOnlyList<PricePoint> points, TimeSpan bucket)
     {
         var size = (long)bucket.TotalSeconds;
         return points
             .GroupBy(p => p.Time.ToUnixTimeSeconds() / size)
-            .Select(g => g.Last())
+            .Select(g => g.Last() with { Volume = g.Any(p => p.Volume is not null) ? g.Sum(p => p.Volume ?? 0) : null })
             .ToList();
     }
+
+    private static long? VolumeOf(TossCandle bar) =>
+        bar.Volume is { } v && v >= 0m && v <= long.MaxValue ? (long)decimal.Truncate(v) : null;
 
     private async Task PollLoopAsync(CancellationToken ct)
     {

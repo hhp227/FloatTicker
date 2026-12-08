@@ -55,6 +55,53 @@ public sealed class MarketDataServiceTests : IAsyncDisposable
 
     private Quote Get(string symbol) => _service.GetQuotes().Single(q => q.Symbol == symbol);
 
+    private IReadOnlyList<PricePoint> Bars(int count) =>
+        Enumerable.Range(0, count).Select(i => new PricePoint(_time.GetUtcNow().AddMinutes(i - count), 100m + i)).ToList();
+
+    [Fact]
+    public async Task RangeHistory_ConcurrentRequestsShareOneFetch_AndLateJoinerGetsThePartial()
+    {
+        await StartWith(Nvda);
+        Provider.HistoryPartial = Bars(2);
+        var full = Bars(5);
+
+        // Prefetch (no partial listener) starts the fetch; the user's click joins it part-way through.
+        var prefetch = _service.GetRangeHistoryAsync(Nvda, ChartRange.Week, CancellationToken.None);
+        await Provider.HistoryPartialSent.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var partials = new List<IReadOnlyList<PricePoint>>();
+        var click = _service.GetRangeHistoryAsync(Nvda, ChartRange.Week, CancellationToken.None, partials.Add);
+
+        Assert.Single(partials);
+        Assert.Equal(2, partials[0].Count);
+
+        Provider.HistoryGate.SetResult(full);
+        Assert.Same(full, await click);
+        Assert.Same(full, await prefetch);
+        Assert.Equal(1, Provider.HistoryCalls);
+
+        // Then served from the cache.
+        Assert.Same(full, await _service.GetRangeHistoryAsync(Nvda, ChartRange.Week, CancellationToken.None));
+        Assert.Equal(1, Provider.HistoryCalls);
+    }
+
+    [Fact]
+    public async Task RangeHistory_CallerCancelDoesNotCancelTheSharedFetch()
+    {
+        await StartWith(Nvda);
+        using var cts = new CancellationTokenSource();
+        var first = _service.GetRangeHistoryAsync(Nvda, ChartRange.Week, cts.Token);
+        await Provider.HistoryPartialSent.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        await cts.CancelAsync(); // e.g. the chart was closed
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+
+        var full = Bars(3);
+        var again = _service.GetRangeHistoryAsync(Nvda, ChartRange.Week, CancellationToken.None);
+        Provider.HistoryGate.SetResult(full);
+        Assert.Same(full, await again);
+        Assert.Equal(1, Provider.HistoryCalls);
+    }
+
     [Fact]
     public async Task SetInstruments_ForwardsSubscriptions()
     {

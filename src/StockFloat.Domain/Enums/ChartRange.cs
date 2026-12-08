@@ -18,4 +18,10 @@ public enum ChartRange
 
     /// <summary>All available daily history.</summary>
     All,
+
+    /// <summary>
+    /// About two years of daily bars. Not offered as a range button: it seeds long moving averages (e.g. 200 days) so they
+    /// start at the left edge of the 1M/3M/1Y charts.
+    /// </summary>
+    TwoYears,
 }

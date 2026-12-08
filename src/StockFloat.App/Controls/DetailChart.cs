@@ -2,9 +2,14 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using StockFloat.App.ViewModels;
 using StockFloat.Domain.Models;
 
 namespace StockFloat.App.Controls;
+
+/// <summary>An overlay line aligned with the chart's points (e.g. a moving average); null values leave gaps.</summary>
+/// <param name="ColorIndex">Picks ChartLine1Brush, ChartLine2Brush, … from the theme.</param>
+public sealed record ChartLine(string Label, IReadOnlyList<decimal?> Values, int ColorIndex);
 
 /// <summary>
 /// Full-size intraday chart for the detail popup: price grid with right-hand labels, time axis in market time,
@@ -31,6 +36,25 @@ public sealed class DetailChart : FrameworkElement
 
     public static readonly DependencyProperty AverageCostProperty = DependencyProperty.Register(
         nameof(AverageCost), typeof(decimal?), typeof(DetailChart),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    /// <summary>Volume bars in a band under the price line (only when the points carry volume).</summary>
+    public static readonly DependencyProperty ShowVolumeProperty = DependencyProperty.Register(
+        nameof(ShowVolume), typeof(bool), typeof(DetailChart),
+        new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public static readonly DependencyProperty VolumeLabelProperty = DependencyProperty.Register(
+        nameof(VolumeLabel), typeof(string), typeof(DetailChart),
+        new FrameworkPropertyMetadata("Vol", FrameworkPropertyMetadataOptions.AffectsRender));
+
+    /// <summary>Overlay lines such as moving averages, aligned with <see cref="Points"/>.</summary>
+    public static readonly DependencyProperty LinesProperty = DependencyProperty.Register(
+        nameof(Lines), typeof(IReadOnlyList<ChartLine>), typeof(DetailChart),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    /// <summary>Per point: true when it lies outside regular trading hours (shaded); null draws no shading.</summary>
+    public static readonly DependencyProperty ExtendedHoursProperty = DependencyProperty.Register(
+        nameof(ExtendedHours), typeof(IReadOnlyList<bool>), typeof(DetailChart),
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
 
     /// <summary>Decimals for price tags and hover labels (0 for Korean won).</summary>
@@ -124,13 +148,38 @@ public sealed class DetailChart : FrameworkElement
         set => SetValue(AverageCostProperty, value);
     }
 
-    /// <summary>Short caption drawn on the average-cost line (localized by the view).</summary>
+    public bool ShowVolume
+    {
+        get => (bool)GetValue(ShowVolumeProperty);
+        set => SetValue(ShowVolumeProperty, value);
+    }
+
+    /// <summary>Caption for volume in the hover read-out (localized by the view).</summary>
+    public string VolumeLabel
+    {
+        get => (string)GetValue(VolumeLabelProperty);
+        set => SetValue(VolumeLabelProperty, value);
+    }
+
+    public IReadOnlyList<ChartLine>? Lines
+    {
+        get => (IReadOnlyList<ChartLine>?)GetValue(LinesProperty);
+        set => SetValue(LinesProperty, value);
+    }
+
+    public IReadOnlyList<bool>? ExtendedHours
+    {
+        get => (IReadOnlyList<bool>?)GetValue(ExtendedHoursProperty);
+        set => SetValue(ExtendedHoursProperty, value);
+    }
+
     public int PriceDecimals
     {
         get => (int)GetValue(PriceDecimalsProperty);
         set => SetValue(PriceDecimalsProperty, value);
     }
 
+    /// <summary>Short caption drawn on the average-cost line (localized by the view).</summary>
     public string AverageCostLabel
     {
         get => (string)GetValue(AverageCostLabelProperty);
@@ -209,6 +258,19 @@ public sealed class DetailChart : FrameworkElement
             max = Math.Max(max, bl);
         }
 
+        var lines = Lines?.Where(l => l.Values.Count == points.Count).ToList() ?? [];
+        foreach (var l in lines)
+        {
+            foreach (var v in l.Values)
+            {
+                if (v is { } mv)
+                {
+                    min = Math.Min(min, (double)mv);
+                    max = Math.Max(max, (double)mv);
+                }
+            }
+        }
+
         // The cost line is always kept in view, even when it is far from today's range.
         double? cost = AverageCost is { } ac && ac > 0m ? (double)ac : null;
         if (cost is { } cl)
@@ -224,17 +286,32 @@ public sealed class DetailChart : FrameworkElement
             max += d;
         }
 
+        // Volume takes the bottom fifth of the plot; the price line keeps the rest.
+        var hasVolume = ShowVolume && points.Any(p => p.Volume is > 0);
+        var volumeH = hasVolume ? Math.Round(plotH * 0.2) : 0;
+
+        // The moving-average legend gets its own row above the price area so it never collides with labels.
+        var legendH = lines.Count > 0 ? 16 : 0;
+        var priceTop = TopPad + legendH;
+        var priceH = (hasVolume ? plotH - volumeH - 6 : plotH) - legendH;
+
         var step = NiceStep((max - min) / 4);
         var lo = Math.Floor(min / step) * step;
         var hi = Math.Ceiling(max / step) * step;
         var range = hi - lo;
-        double Y(double v) => TopPad + ((1 - ((v - lo) / range)) * plotH);
+        double Y(double v) => priceTop + ((1 - ((v - lo) / range)) * priceH);
 
         var t0 = points[0].Time.ToUnixTimeSeconds();
         var span = Math.Max(1, points[^1].Time.ToUnixTimeSeconds() - t0);
         double X(DateTimeOffset t) => (t.ToUnixTimeSeconds() - t0) / (double)span * plotW;
         var even = EvenSpacing;
         double XI(int i) => even ? i / (double)(points.Count - 1) * plotW : X(points[i].Time);
+
+        // ---- extended-hours shading (under everything else) ----
+        if (ExtendedHours is { } extended && extended.Count == points.Count)
+        {
+            DrawExtendedHours(dc, extended, XI, plotW, plotH);
+        }
 
         // ---- horizontal grid + price labels ----
         var decimals = Math.Min(PriceDecimals, step >= 1 ? 0 : step >= 0.1 ? 1 : 2);
@@ -274,13 +351,13 @@ public sealed class DetailChart : FrameworkElement
             var area = new StreamGeometry();
             using (var ctx = area.Open())
             {
-                ctx.BeginFigure(new Point(XI(0), TopPad + plotH), true, true);
+                ctx.BeginFigure(new Point(XI(0), priceTop + priceH), true, true);
                 for (var i = 0; i < points.Count; i++)
                 {
                     ctx.LineTo(new Point(XI(i), Y((double)points[i].Price)), false, false);
                 }
 
-                ctx.LineTo(new Point(XI(points.Count - 1), TopPad + plotH), false, false);
+                ctx.LineTo(new Point(XI(points.Count - 1), priceTop + priceH), false, false);
             }
 
             area.Freeze();
@@ -289,6 +366,13 @@ public sealed class DetailChart : FrameworkElement
             fill.Freeze();
             dc.DrawGeometry(fill, null, area);
         }
+
+        if (hasVolume)
+        {
+            DrawVolume(dc, points, XI, plotW, TopPad + plotH - volumeH, volumeH);
+        }
+
+        DrawLines(dc, lines, XI, Y, dpi);
 
         if (baseline is { } y0)
         {
@@ -316,7 +400,7 @@ public sealed class DetailChart : FrameworkElement
 
         if (ShowExtremes)
         {
-            DrawExtremes(dc, points, XI, Y, plotW, plotH, dpi);
+            DrawExtremes(dc, points, XI, Y, plotW, priceTop, priceTop + priceH, dpi);
         }
 
         // ---- last price tag ----
@@ -356,6 +440,11 @@ public sealed class DetailChart : FrameworkElement
                 label += "   " + AverageCostLabel + " " + (vsCost > 0 ? "+" : string.Empty) + vsCost.ToString("0.00", Inv) + "%";
             }
 
+            if (hasVolume && nearest.Volume is { } hv)
+            {
+                label += "   " + VolumeLabel + " " + QuoteFormatter.Volume(hv);
+            }
+
             var text = Text(label, Find("ForegroundBrush", Brushes.White), dpi, 11);
             var boxW = text.Width + 14;
             var boxH = text.Height + 8;
@@ -367,10 +456,131 @@ public sealed class DetailChart : FrameworkElement
         }
     }
 
+    /// <summary>Faint bands behind pre-market / after-hours points so the regular session stands out.</summary>
+    private void DrawExtendedHours(DrawingContext dc, IReadOnlyList<bool> extended, Func<int, double> x, double plotW, double plotH)
+    {
+        var fill = Find("ExtendedHoursBrush", new SolidColorBrush(Color.FromArgb(0x14, 0x80, 0x80, 0x80)));
+        var count = extended.Count;
+        double Edge(int i) => i <= 0 ? 0 : i >= count ? plotW : (x(i - 1) + x(i)) / 2; // midway between neighbours
+        for (var i = 0; i < count; i++)
+        {
+            if (!extended[i])
+            {
+                continue;
+            }
+
+            var start = i;
+            while (i + 1 < count && extended[i + 1])
+            {
+                i++;
+            }
+
+            var left = Edge(start);
+            var right = Edge(i + 1);
+            if (right > left)
+            {
+                dc.DrawRectangle(fill, null, new Rect(left, TopPad, right - left, plotH));
+            }
+        }
+    }
+
+    /// <summary>Volume bars in the bottom band, coloured by whether the price rose or fell from the previous point.</summary>
+    private void DrawVolume(DrawingContext dc, IReadOnlyList<PricePoint> points, Func<int, double> x, double plotW, double top, double height)
+    {
+        long maxVolume = 0;
+        foreach (var p in points)
+        {
+            maxVolume = Math.Max(maxVolume, p.Volume ?? 0);
+        }
+
+        if (maxVolume <= 0)
+        {
+            return;
+        }
+
+        var up = Faded(Find("UpBrush", Brushes.Red));
+        var down = Faded(Find("DownBrush", Brushes.Blue));
+        var flat = Faded(Find("FlatBrush", Brushes.Gray));
+        var width = Math.Clamp(plotW / points.Count * 0.7, 1, 12);
+        for (var i = 0; i < points.Count; i++)
+        {
+            if (points[i].Volume is not > 0 || points[i].Volume is not { } volume)
+            {
+                continue;
+            }
+
+            var h = Math.Max(1, volume / (double)maxVolume * height);
+            var change = i == 0 ? 0 : points[i].Price.CompareTo(points[i - 1].Price);
+            var brush = change > 0 ? up : change < 0 ? down : flat;
+            var left = Math.Clamp(x(i) - (width / 2), 0, plotW - width);
+            dc.DrawRectangle(brush, null, new Rect(left, top + height - h, width, h));
+        }
+
+        static Brush Faded(Brush brush)
+        {
+            if (brush is not SolidColorBrush s)
+            {
+                return brush;
+            }
+
+            var faded = new SolidColorBrush(Color.FromArgb(0x90, s.Color.R, s.Color.G, s.Color.B));
+            faded.Freeze();
+            return faded;
+        }
+    }
+
+    /// <summary>Overlay lines (moving averages) plus a small legend in their colours at the top left.</summary>
+    private void DrawLines(DrawingContext dc, IReadOnlyList<ChartLine> lines, Func<int, double> x, Func<double, double> y, double dpi)
+    {
+        var legendX = 4.0;
+        foreach (var line in lines)
+        {
+            var brush = Find("ChartLine" + ((line.ColorIndex % 3) + 1) + "Brush", Brushes.Orange);
+            var geometry = new StreamGeometry();
+            var drawn = false;
+            using (var ctx = geometry.Open())
+            {
+                var open = false;
+                for (var i = 0; i < line.Values.Count; i++)
+                {
+                    if (line.Values[i] is not { } v)
+                    {
+                        open = false;
+                        continue;
+                    }
+
+                    var pt = new Point(x(i), y((double)v));
+                    if (!open)
+                    {
+                        ctx.BeginFigure(pt, false, false);
+                        open = true;
+                    }
+                    else
+                    {
+                        ctx.LineTo(pt, true, true);
+                        drawn = true;
+                    }
+                }
+            }
+
+            if (drawn)
+            {
+                geometry.Freeze();
+                var pen = new Pen(brush, 1.1) { LineJoin = PenLineJoin.Round };
+                pen.Freeze();
+                dc.DrawGeometry(null, pen, geometry);
+            }
+
+            var label = Text(line.Label, brush, dpi);
+            dc.DrawText(label, new Point(legendX, TopPad));
+            legendX += label.Width + 8;
+        }
+    }
+
     /// <summary>Dots on the range's high and low with a "High 123.45" / "Low 120.10" caption beside each.</summary>
     private void DrawExtremes(
         DrawingContext dc, IReadOnlyList<PricePoint> points, Func<int, double> x, Func<double, double> y,
-        double plotW, double plotH, double dpi)
+        double plotW, double top, double bottom, double dpi)
     {
         int hiIndex = 0, loIndex = 0;
         for (var i = 1; i < points.Count; i++)
@@ -407,7 +617,7 @@ public sealed class DetailChart : FrameworkElement
             // Right of the dot unless that runs into the price axis; above the high, below the low, kept inside the plot.
             var tx = px + 6 + text.Width <= plotW ? px + 6 : Math.Max(0, px - 6 - text.Width);
             var ty = above ? py - text.Height - 2 : py + 2;
-            ty = Math.Clamp(ty, 0, TopPad + plotH - text.Height);
+            ty = Math.Clamp(ty, top, bottom - text.Height);
             dc.DrawText(text, new Point(tx, ty));
         }
     }

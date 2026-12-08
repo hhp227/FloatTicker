@@ -13,6 +13,17 @@ public class PriceHistoryTests
     private static PriceHistory Create() => new(Clock.ToMarketTime);
 
     [Fact]
+    public void SameMinute_LiveTickKeepsTheBarVolume()
+    {
+        var h = Create();
+        h.Add(new(T0, 10m, Volume: 500));
+        h.Add(new(T0.AddSeconds(20), 11m));
+
+        var point = Assert.Single(h.Snapshot());
+        Assert.Equal((11m, 500L), (point.Price, point.Volume));
+    }
+
+    [Fact]
     public void SameMinute_KeepsLatestPriceOnly()
     {
         var h = Create();

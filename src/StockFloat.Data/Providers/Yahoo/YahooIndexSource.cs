@@ -111,6 +111,7 @@ public sealed class YahooIndexSource
             ChartRange.Month => ("1mo", "1d"),
             ChartRange.ThreeMonths => ("3mo", "1d"),
             ChartRange.Year => ("1y", "1d"),
+            ChartRange.TwoYears => ("2y", "1d"),
             ChartRange.All => ("max", "1wk"),
             _ => null,
         };
@@ -223,13 +224,20 @@ public sealed class YahooIndexSource
             return points;
         }
 
+        var volumes = quotes[0].TryGetProperty("volume", out var v) && v.ValueKind == JsonValueKind.Array ? v : default;
+        var hasVolumes = volumes.ValueKind == JsonValueKind.Array && volumes.GetArrayLength() >= closes.GetArrayLength();
+
         var count = Math.Min(times.GetArrayLength(), closes.GetArrayLength());
         for (var i = 0; i < count; i++)
         {
             if (closes[i].ValueKind == JsonValueKind.Number && closes[i].TryGetDecimal(out var close) && close > 0m
                 && times[i].TryGetInt64(out var t))
             {
-                points.Add(new PricePoint(DateTimeOffset.FromUnixTimeSeconds(t), Math.Round(close, 2)));
+                // Yahoo reports 0 for indices without volume data (e.g. ^SOX): that means "unknown", not "no trades".
+                long? volume = hasVolumes && volumes[i].ValueKind == JsonValueKind.Number && volumes[i].TryGetInt64(out var vol) && vol > 0
+                    ? vol
+                    : null;
+                points.Add(new PricePoint(DateTimeOffset.FromUnixTimeSeconds(t), Math.Round(close, 2), volume));
             }
         }
 

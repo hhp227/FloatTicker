@@ -58,7 +58,8 @@ public sealed class PriceHistory
 
             if (MinuteOf(point.Time) == MinuteOf(last.Time))
             {
-                _points[^1] = point.Time >= last.Time ? point : last;
+                // A live tick refreshes the minute's price but must not drop the bar volume a provider supplied.
+                _points[^1] = point.Time >= last.Time ? point with { Volume = point.Volume ?? last.Volume } : last;
                 return;
             }
         }

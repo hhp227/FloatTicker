@@ -6,7 +6,7 @@ using StockFloat.Domain.Models;
 namespace StockFloat.Data.Tests;
 
 /// <summary>Scriptable provider for MarketDataService tests.</summary>
-internal sealed class FakeMarketDataProvider : IMarketDataProvider
+internal sealed class FakeMarketDataProvider : IMarketDataProvider, IPriceHistorySource
 {
     private readonly Channel<MarketDataEvent> _channel = Channel.CreateUnbounded<MarketDataEvent>();
 
@@ -22,6 +22,35 @@ internal sealed class FakeMarketDataProvider : IMarketDataProvider
     public Dictionary<string, QuoteResult> Snapshots { get; } = new(StringComparer.OrdinalIgnoreCase);
     public MarketSession? ReportedSession { get; set; }
     public bool Started { get; private set; }
+
+    /// <summary>History requests made so far.</summary>
+    public int HistoryCalls { get; private set; }
+
+    /// <summary>Reported as a partial page before the history request waits on <see cref="HistoryGate"/>.</summary>
+    public IReadOnlyList<PricePoint>? HistoryPartial { get; set; }
+
+    /// <summary>Completes the pending history request with its result.</summary>
+    public TaskCompletionSource<IReadOnlyList<PricePoint>?> HistoryGate { get; } =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Signalled once the history request has reported its partial page.</summary>
+    public TaskCompletionSource HistoryPartialSent { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public Task<IReadOnlyList<PricePoint>?> GetHistoryAsync(Instrument instrument, ChartRange range, CancellationToken ct) =>
+        GetHistoryAsync(instrument, range, null, ct);
+
+    public async Task<IReadOnlyList<PricePoint>?> GetHistoryAsync(
+        Instrument instrument, ChartRange range, Action<IReadOnlyList<PricePoint>>? onPartial, CancellationToken ct)
+    {
+        HistoryCalls++;
+        if (HistoryPartial is { } partial)
+        {
+            onPartial?.Invoke(partial);
+        }
+
+        HistoryPartialSent.TrySetResult();
+        return await HistoryGate.Task.WaitAsync(ct).ConfigureAwait(false);
+    }
     public bool Disposed { get; private set; }
 
     public void Push(MarketDataEvent e) => _channel.Writer.TryWrite(e);

@@ -53,6 +53,20 @@ public sealed class YahooIndexTests : IDisposable
         Assert.Equal([8965.65m, 8919.97m], day.Intraday.Select(p => p.Price));
     }
 
+    [Fact]
+    public void ParseDay_ReadsBarVolume_ZeroMeansUnknown()
+    {
+        const string json = """
+            {"chart":{"result":[{"meta":{"regularMarketPrice":23826.035,"regularMarketTime":1796681759},
+            "timestamp":[1796653800,1796653860],
+            "indicators":{"quote":[{"close":[23800.5,23810.25],"volume":[0,123456789]}]}}]}}
+            """;
+
+        var day = YahooIndexSource.ParseDay("IXIC", json)!;
+
+        Assert.Equal([null, 123456789L], day.Intraday.Select(p => p.Volume));
+    }
+
     [Theory]
     [InlineData("""{"chart":{"result":null,"error":{"code":"Not Found"}}}""")]
     [InlineData("""{"chart":{"result":[{"meta":{"regularMarketPrice":0,"regularMarketTime":1}}]}}""")]
@@ -177,6 +191,30 @@ public sealed class YahooIndexTests : IDisposable
         Assert.IsType<FakeMarketDataProvider>(registry.Create(null).Provider);
         registry.OverlayEnabled = true;
         Assert.IsType<YahooIndexOverlayProvider>(registry.Create(null).Provider);
+    }
+
+    [Fact]
+    public async Task Settings_WithoutChartObject_GetChartDefaults_AndBadPeriodsAreSanitized()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "stockfloat-tests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(dir, "settings.json"), """{ "schemaVersion": 1 }""");
+            var chart = (await new JsonSettingsStore(dir, TimeProvider.System).LoadAsync(CancellationToken.None)).Settings.Chart;
+            Assert.True(chart.ShowVolume && chart.ShowMovingAverages && chart.ShowExtendedHours);
+            Assert.Equal([5, 20, 60], chart.MovingAveragePeriods);
+
+            await File.WriteAllTextAsync(Path.Combine(dir, "settings.json"),
+                """{ "schemaVersion": 1, "chart": { "showVolume": false, "movingAveragePeriods": [500, 10] } }""");
+            chart = (await new JsonSettingsStore(dir, TimeProvider.System).LoadAsync(CancellationToken.None)).Settings.Chart;
+            Assert.False(chart.ShowVolume);
+            Assert.Equal([10], chart.MovingAveragePeriods);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
     }
 
     [Fact]
