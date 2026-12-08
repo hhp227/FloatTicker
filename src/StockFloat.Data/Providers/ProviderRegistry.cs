@@ -27,6 +27,15 @@ public sealed class ProviderRegistry
 
     public IReadOnlyList<ProviderRegistration> Registrations => [.. _registrations.Values];
 
+    /// <summary>
+    /// Optional wrapper applied to every created provider (e.g. Yahoo Finance for indices the vendor lacks). It returns
+    /// the provider unchanged when it has nothing to add. Used only while <see cref="OverlayEnabled"/> is true.
+    /// </summary>
+    public Func<IMarketDataProvider, IMarketDataProvider>? Overlay { get; set; }
+
+    /// <summary>User setting: apply <see cref="Overlay"/>. Takes effect on the next <see cref="Create"/>.</summary>
+    public bool OverlayEnabled { get; set; }
+
     public ProviderRegistry Register(ProviderRegistration registration)
     {
         _registrations[registration.Id] = registration;
@@ -57,6 +66,7 @@ public sealed class ProviderRegistry
         }
 
         var key = reg.RequiresApiKey ? _secrets.GetApiKey(reg.Id) : null;
-        return (reg.Factory(key), reg.Id);
+        var provider = reg.Factory(key);
+        return (OverlayEnabled && Overlay is { } overlay ? overlay(provider) : provider, reg.Id);
     }
 }

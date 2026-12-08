@@ -27,6 +27,12 @@ public sealed record Quote
     public QuoteDataStatus DataStatus { get; init; } = QuoteDataStatus.Unavailable;
     public string? ErrorReason { get; init; }
 
+    /// <summary>Per-quote real-time flag; null means "as the provider's capabilities say".</summary>
+    public bool? IsRealTime { get; init; }
+
+    /// <summary>Supplementary data source (e.g. "Yahoo Finance"); null for the main provider.</summary>
+    public string? Source { get; init; }
+
     /// <summary>True when the provider reported that this symbol is not supported.</summary>
     public bool IsUnsupported { get; init; }
 
@@ -45,5 +51,6 @@ public sealed record Quote
         Symbol = instrument.Symbol,
         Kind = instrument.Kind,
         Name = instrument.Name,
+        Currency = Instrument.CurrencyOf(instrument.Symbol),
     };
 }

@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.Extensions.Logging;
 using StockFloat.App.Localization;
 using StockFloat.App.ViewModels;
@@ -114,8 +113,8 @@ public sealed class CostAlertService : IDisposable
         var body = string.Join(Environment.NewLine, alerts.Select(a =>
         {
             var line = l.Format("Alert.CostBody",
-                a.Price.ToString("N2", CultureInfo.InvariantCulture),
-                a.AverageCost.ToString("N2", CultureInfo.InvariantCulture),
+                QuoteFormatter.Number(a.Price, Instrument.CurrencyOf(a.Symbol)),
+                QuoteFormatter.Number(a.AverageCost, Instrument.CurrencyOf(a.Symbol)),
                 QuoteFormatter.Percent(a.DiffPercent));
             return alerts.Count > 1 ? a.Symbol + "  " + line : line;
         }));

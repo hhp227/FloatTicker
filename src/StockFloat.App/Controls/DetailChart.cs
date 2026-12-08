@@ -33,6 +33,11 @@ public sealed class DetailChart : FrameworkElement
         nameof(AverageCost), typeof(decimal?), typeof(DetailChart),
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
 
+    /// <summary>Decimals for price tags and hover labels (0 for Korean won).</summary>
+    public static readonly DependencyProperty PriceDecimalsProperty = DependencyProperty.Register(
+        nameof(PriceDecimals), typeof(int), typeof(DetailChart),
+        new FrameworkPropertyMetadata(2, FrameworkPropertyMetadataOptions.AffectsRender));
+
     public static readonly DependencyProperty AverageCostLabelProperty = DependencyProperty.Register(
         nameof(AverageCostLabel), typeof(string), typeof(DetailChart),
         new FrameworkPropertyMetadata("Avg", FrameworkPropertyMetadataOptions.AffectsRender));
@@ -120,6 +125,12 @@ public sealed class DetailChart : FrameworkElement
     }
 
     /// <summary>Short caption drawn on the average-cost line (localized by the view).</summary>
+    public int PriceDecimals
+    {
+        get => (int)GetValue(PriceDecimalsProperty);
+        set => SetValue(PriceDecimalsProperty, value);
+    }
+
     public string AverageCostLabel
     {
         get => (string)GetValue(AverageCostLabelProperty);
@@ -226,7 +237,7 @@ public sealed class DetailChart : FrameworkElement
         double XI(int i) => even ? i / (double)(points.Count - 1) * plotW : X(points[i].Time);
 
         // ---- horizontal grid + price labels ----
-        var decimals = step >= 1 ? 0 : step >= 0.1 ? 1 : 2;
+        var decimals = Math.Min(PriceDecimals, step >= 1 ? 0 : step >= 0.1 ? 1 : 2);
         for (var v = lo; v <= hi + (step / 2); v += step)
         {
             var y = Math.Round(Y(v)) + 0.5;
@@ -287,7 +298,7 @@ public sealed class DetailChart : FrameworkElement
             dc.DrawLine(basePen, new Point(0, yy), new Point(plotW, yy));
         }
 
-        var costBrush = Find("AccentBrush", Brushes.DodgerBlue);
+        var costBrush = Find("AverageCostBrush", Brushes.LimeGreen);
         if (cost is { } yc)
         {
             var costPen = new Pen(costBrush, 1.2);
@@ -312,10 +323,10 @@ public sealed class DetailChart : FrameworkElement
         var last = points[^1];
         if (cost is { } tc)
         {
-            DrawTag(dc, Y(tc), tc.ToString("N2", Inv), costBrush, plotW, dpi);
+            DrawTag(dc, Y(tc), tc.ToString(PriceFormat, Inv), costBrush, plotW, dpi);
         }
 
-        DrawTag(dc, Y((double)last.Price), last.Price.ToString("N2", Inv), Stroke, plotW, dpi);
+        DrawTag(dc, Y((double)last.Price), last.Price.ToString(PriceFormat, Inv), Stroke, plotW, dpi);
 
         // ---- hover crosshair ----
         if (_hover is { } hp && hp.X >= 0 && hp.X <= plotW)
@@ -332,7 +343,7 @@ public sealed class DetailChart : FrameworkElement
             dc.DrawLine(crossPen, new Point(0, Math.Round(py) + 0.5), new Point(plotW, Math.Round(py) + 0.5));
             dc.DrawEllipse(Stroke, new Pen(Find("CardBrush", Brushes.Black), 2), new Point(px, py), 4, 4);
 
-            var label = ToZone(nearest.Time).ToString(HoverTimeFormat, Inv) + "   " + nearest.Price.ToString("N2", Inv);
+            var label = ToZone(nearest.Time).ToString(HoverTimeFormat, Inv) + "   " + nearest.Price.ToString(PriceFormat, Inv);
             if (baseline is { } bp && bp > 0)
             {
                 var pct = ((double)nearest.Price - bp) / bp * 100;
@@ -392,7 +403,7 @@ public sealed class DetailChart : FrameworkElement
             var py = y((double)points[index].Price);
             dc.DrawEllipse(fg, ring, new Point(px, py), 3, 3);
 
-            var text = Text(caption + " " + points[index].Price.ToString("N2", Inv), fg, dpi);
+            var text = Text(caption + " " + points[index].Price.ToString(PriceFormat, Inv), fg, dpi);
             // Right of the dot unless that runs into the price axis; above the high, below the low, kept inside the plot.
             var tx = px + 6 + text.Width <= plotW ? px + 6 : Math.Max(0, px - 6 - text.Width);
             var ty = above ? py - text.Height - 2 : py + 2;
@@ -535,6 +546,8 @@ public sealed class DetailChart : FrameworkElement
 
     private static FormattedText Text(string s, Brush brush, double dpi, double size = LabelSize) =>
         new(s, Inv, FlowDirection.LeftToRight, LabelFace, size, brush, dpi);
+
+    private string PriceFormat => "N" + PriceDecimals;
 
     private Brush Find(string key, Brush fallback) => TryFindResource(key) as Brush ?? fallback;
 }

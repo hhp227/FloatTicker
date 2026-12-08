@@ -13,6 +13,7 @@ using StockFloat.Data.Persistence;
 using StockFloat.Data.Providers.Finnhub;
 using StockFloat.Data.Providers.Kis;
 using StockFloat.Data.Providers.Toss;
+using StockFloat.Data.Providers.Yahoo;
 using StockFloat.Data.Providers;
 using StockFloat.Data.Providers.Mock;
 using StockFloat.Data.Services;
@@ -81,6 +82,7 @@ public partial class App : Application
                 : load;
 
             Localizer.Current.Apply(settings.Settings.Language, this);
+            ThemeManager.Apply(settings.Settings.Theme, this);
             _services = ConfigureServices(store, settings, options);
             foreach (var registration in _services.GetRequiredService<ProviderRegistry>().Registrations)
             {
@@ -137,6 +139,13 @@ public partial class App : Application
             // Provider swap point: one Register call per vendor (README "Adding a data provider").
             var registry = new ProviderRegistry(sp.GetRequiredService<ISecretStore>());
             var time = sp.GetRequiredService<TimeProvider>();
+            var yahoo = new YahooIndexSource(sp.GetRequiredService<HttpClient>(), time,
+                logger: sp.GetRequiredService<ILoggerFactory>().CreateLogger<YahooIndexSource>());
+            registry.OverlayEnabled = settings.Settings.YahooIndicesEnabled;
+            registry.Overlay = provider => YahooIndexOverlayProvider.ShouldWrap(provider)
+                ? new YahooIndexOverlayProvider(provider, yahoo, time,
+                    logger: sp.GetRequiredService<ILoggerFactory>().CreateLogger<YahooIndexOverlayProvider>())
+                : provider;
             var scenario = MockScenario.Parse(options.MockScenario);
             registry.Register(new ProviderRegistration(ProviderRegistry.MockId, "Demo data", RequiresApiKey: false,
                 _ => new MockMarketDataProvider(new MockProviderOptions { Scenario = scenario }, time)));

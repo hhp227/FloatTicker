@@ -16,6 +16,14 @@ public class QuoteStatusEvaluatorTests
     };
 
     [Fact]
+    public void QuoteRealTimeFlag_OverridesProvider()
+    {
+        var q = WithValue(TimeSpan.FromSeconds(5)) with { IsRealTime = false };
+
+        Assert.Equal(QuoteDataStatus.Delayed, QuoteStatusEvaluator.Evaluate(q, true, MarketSession.Regular, Now));
+    }
+
+    [Fact]
     public void NoValue_WithError_IsError()
     {
         var q = new Quote { Symbol = "NVDA", ErrorReason = "boom" };

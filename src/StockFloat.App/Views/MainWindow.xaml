@@ -16,7 +16,7 @@
         ResizeMode="CanResize"
         ShowInTaskbar="False"
         Topmost="{Binding AlwaysOnTop}"
-        Foreground="{StaticResource ForegroundBrush}"
+        Foreground="{DynamicResource ForegroundBrush}"
         FontFamily="{StaticResource UiFont}"
         FontSize="12"
         UseLayoutRounding="True"
@@ -36,7 +36,7 @@
         <DataTemplate x:Key="QuoteRowTemplate" DataType="{x:Type vm:QuoteRowViewModel}">
             <StackPanel>
                 <!-- hairline separator between rows (hidden above the first row) -->
-                <Border x:Name="Separator" Height="1" Margin="10,0" Background="{StaticResource SeparatorBrush}" />
+                <Border x:Name="Separator" Height="1" Margin="10,0" Background="{DynamicResource SeparatorBrush}" />
                 <Border x:Name="Row" CornerRadius="10" Padding="10,7,10,7" Margin="0,1" Background="Transparent"
                         ToolTip="{Binding ToolTipText}" AutomationProperties.Name="{Binding DisplayName}" Cursor="Hand">
                     <Border.InputBindings>
@@ -53,36 +53,37 @@
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding DirectionGlyph}" FontSize="10" Margin="0,1,5,0" VerticalAlignment="Center"
+                        <!-- name first (trimmed when long), badges on the right; the ticker is on the second line -->
+                        <DockPanel VerticalAlignment="Center">
+                            <TextBlock DockPanel.Dock="Left" Text="{Binding DirectionGlyph}" FontSize="10" Margin="0,1,5,0" VerticalAlignment="Center"
                                        Foreground="{Binding Direction, Converter={StaticResource DirectionBrush}}" />
-                            <TextBlock Text="{Binding DisplayName}" FontSize="14.5" Foreground="{StaticResource ForegroundBrush}"
-                                       VerticalAlignment="Center" />
-                            <Border Style="{StaticResource Badge}" Margin="7,1,0,0" BorderBrush="{StaticResource WarningBrush}" BorderThickness="1"
+                            <Border DockPanel.Dock="Right" Style="{StaticResource Badge}" Margin="7,1,0,0" BorderBrush="{DynamicResource WarningBrush}" BorderThickness="1"
                                     Visibility="{Binding StatusBadge, Converter={StaticResource Vis}}">
                                 <TextBlock Text="{Binding StatusBadge}" Style="{StaticResource BadgeText}" FontSize="8.5"
-                                           Foreground="{StaticResource WarningBrush}" />
+                                           Foreground="{DynamicResource WarningBrush}" />
                             </Border>
                             <!-- return vs. my average cost (set in the detail chart) -->
-                            <Border Style="{StaticResource Badge}" Margin="7,1,0,0" Background="{StaticResource PillBackgroundBrush}"
+                            <Border DockPanel.Dock="Right" Style="{StaticResource Badge}" Margin="7,1,0,0" Background="{DynamicResource PillBackgroundBrush}"
                                     Visibility="{Binding CostReturnText, Converter={StaticResource Vis}}">
                                 <TextBlock Text="{Binding CostReturnText}" Style="{StaticResource BadgeText}" FontSize="9.5"
                                            Typography.NumeralAlignment="Tabular"
                                            Foreground="{Binding CostDirection, Converter={StaticResource DirectionBrush}}" />
                             </Border>
-                        </StackPanel>
+                            <TextBlock Text="{Binding Title}" FontSize="14.5" Foreground="{DynamicResource ForegroundBrush}"
+                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
 
                         <ctl:Sparkline Grid.Column="1" Grid.RowSpan="2" Height="24" Margin="8,0,0,0" VerticalAlignment="Center"
                                        Points="{Binding History}" Baseline="{Binding Baseline}" StrokeThickness="1.2"
                                        Stroke="{Binding Direction, Converter={StaticResource DirectionBrush}}" />
                         <TextBlock Grid.Column="2" Text="{Binding PriceText}" FontSize="14.5" Margin="10,0,0,0"
-                                   HorizontalAlignment="Right" Foreground="{StaticResource ForegroundBrush}"
+                                   HorizontalAlignment="Right" Foreground="{DynamicResource ForegroundBrush}"
                                    Typography.NumeralAlignment="Tabular" />
 
                         <Grid Grid.Row="1" Margin="0,2,0,0">
-                            <TextBlock Text="{Binding Subtitle}" Style="{StaticResource MutedText}"
+                            <TextBlock Text="{Binding Symbol}" Style="{StaticResource MutedText}"
                                        Visibility="{Binding DataContext.IsExpanded, ElementName=Root, Converter={StaticResource Vis}, ConverterParameter=invert}" />
-                            <TextBlock Text="{Binding SubtitleExpanded}" Style="{StaticResource MutedText}"
+                            <TextBlock Text="{Binding TickerExpanded}" Style="{StaticResource MutedText}"
                                        Visibility="{Binding DataContext.IsExpanded, ElementName=Root, Converter={StaticResource Vis}}" />
                         </Grid>
                         <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding ChangeSummaryText}" FontSize="11.5" Margin="10,2,0,0"
@@ -102,14 +103,14 @@
                     <Setter TargetName="SparkColumn" Property="Width" Value="84" />
                 </DataTrigger>
                 <Trigger SourceName="Row" Property="IsMouseOver" Value="True">
-                    <Setter TargetName="Row" Property="Background" Value="{StaticResource RowHoverBrush}" />
+                    <Setter TargetName="Row" Property="Background" Value="{DynamicResource RowHoverBrush}" />
                 </Trigger>
             </DataTemplate.Triggers>
         </DataTemplate>
 
         <!-- Chart card (expanded mode): ticker + change, name, area chart over previous-close baseline, big price -->
         <DataTemplate x:Key="ChartCardTemplate" DataType="{x:Type vm:QuoteRowViewModel}">
-            <Border x:Name="Card" CornerRadius="14" Background="{StaticResource PanelBackgroundBrush}" Padding="12,10,12,10" Margin="4,0"
+            <Border x:Name="Card" CornerRadius="14" Background="{DynamicResource PanelBackgroundBrush}" Padding="12,10,12,10" Margin="4,0"
                     ToolTip="{Binding ToolTipText}" AutomationProperties.Name="{Binding DisplayName, StringFormat='{}{0} chart'}" Cursor="Hand">
                 <Border.InputBindings>
                     <MouseBinding MouseAction="LeftClick" Command="{Binding DataContext.OpenChartCommand, ElementName=Root}" CommandParameter="{Binding}" />
@@ -121,14 +122,14 @@
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="{Binding DirectionGlyph}" FontSize="10" Margin="0,1,5,0" VerticalAlignment="Center"
+                    <DockPanel Margin="0,0,60,0">
+                        <TextBlock DockPanel.Dock="Left" Text="{Binding DirectionGlyph}" FontSize="10" Margin="0,1,5,0" VerticalAlignment="Center"
                                    Foreground="{Binding Direction, Converter={StaticResource DirectionBrush}}" />
-                        <TextBlock Text="{Binding DisplayName}" FontSize="14" FontWeight="SemiBold" />
-                    </StackPanel>
+                        <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
                     <TextBlock Text="{Binding ChangePercentText}" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Right"
                                Typography.NumeralAlignment="Tabular" Foreground="{Binding Direction, Converter={StaticResource DirectionBrush}}" />
-                    <TextBlock Grid.Row="1" Text="{Binding Subtitle}" Style="{StaticResource MutedText}" FontSize="10.5" Margin="0,0,52,0" />
+                    <TextBlock Grid.Row="1" Text="{Binding Symbol}" Style="{StaticResource MutedText}" FontSize="10.5" Margin="0,0,52,0" />
                     <TextBlock Grid.Row="1" Text="{Binding ChangeText}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right"
                                Typography.NumeralAlignment="Tabular" Foreground="{Binding Direction, Converter={StaticResource DirectionBrush}}" />
                     <Grid Grid.Row="2" Height="64" Margin="0,8,0,4">
@@ -180,25 +181,25 @@
         <KeyBinding Key="Escape" Command="{Binding HideCommand}" />
     </Window.InputBindings>
 
-    <Border CornerRadius="16" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource CardEdgeBrush}" BorderThickness="1">
+    <Border CornerRadius="16" Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource CardEdgeBrush}" BorderThickness="1">
         <DockPanel Margin="6,0,6,4">
             <!-- Header: drag to move, double-click to toggle mode -->
             <Grid DockPanel.Dock="Top" Height="38" Background="Transparent" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
                 <StackPanel Orientation="Horizontal" Margin="10,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Left">
                     <TextBlock Text="{DynamicResource L.UsMarket}" Style="{StaticResource MutedText}" FontWeight="SemiBold" FontSize="10.5" Margin="0,0,8,0"
                                Visibility="{Binding IsExpanded, Converter={StaticResource Vis}}" />
-                    <Border Style="{StaticResource Badge}" Margin="0" Background="{StaticResource PillBackgroundBrush}"
+                    <Border Style="{StaticResource Badge}" Margin="0" Background="{DynamicResource PillBackgroundBrush}"
                             ToolTip="{DynamicResource L.Tip.Session}">
                         <TextBlock Text="{Binding MarketSessionText}" Style="{StaticResource BadgeText}" FontSize="9"
                                    Foreground="{Binding MarketSessionTone, Converter={StaticResource ToneBrush}}" />
                     </Border>
-                    <Border Style="{StaticResource Badge}" Margin="5,0,0,0" Background="{StaticResource PillBackgroundBrush}"
+                    <Border Style="{StaticResource Badge}" Margin="5,0,0,0" Background="{DynamicResource PillBackgroundBrush}"
                             ToolTip="{DynamicResource L.Tip.Feed}"
                             Visibility="{Binding FeedLabel, Converter={StaticResource Vis}}">
                         <TextBlock Text="{Binding FeedLabel}" Style="{StaticResource BadgeText}" FontSize="9"
                                    Foreground="{Binding FeedTone, Converter={StaticResource ToneBrush}}" />
                     </Border>
-                    <Border Style="{StaticResource Badge}" Margin="5,0,0,0" Background="{StaticResource DemoBadgeBrush}"
+                    <Border Style="{StaticResource Badge}" Margin="5,0,0,0" Background="{DynamicResource DemoBadgeBrush}"
                             ToolTip="{DynamicResource L.Tip.Demo}"
                             Visibility="{Binding IsDemo, Converter={StaticResource Vis}}">
                         <TextBlock Text="{DynamicResource L.Badge.Demo}" Style="{StaticResource BadgeText}" FontSize="9" Foreground="White" />
@@ -222,7 +223,7 @@
                     <TextBlock Text="{Binding Status.ConnectionText}" Style="{StaticResource MutedText}" FontSize="10.5"
                                Foreground="{Binding Status.Tone, Converter={StaticResource ToneBrush}}" />
                     <TextBlock Text="{Binding Status.NoticeText}" Style="{StaticResource MutedText}" FontSize="10.5" Margin="8,0,0,0"
-                               Foreground="{StaticResource WarningBrush}"
+                               Foreground="{DynamicResource WarningBrush}"
                                Visibility="{Binding Status.NoticeText, Converter={StaticResource Vis}}" />
                     <TextBlock Text="{Binding Status.SourceText}" Style="{StaticResource MutedText}" FontSize="10.5" Margin="8,0,0,0"
                                Visibility="{Binding IsExpanded, Converter={StaticResource Vis}}" />
@@ -255,7 +256,7 @@
                                 Command="{Binding OpenWatchlistManagerCommand}" ToolTip="{DynamicResource L.Tip.Manage}"
                                 AutomationProperties.Name="Manage watchlist"
                                 Visibility="{Binding IsExpanded, Converter={StaticResource Vis}}">
-                            <TextBlock Text="{DynamicResource L.Edit}" Style="{StaticResource MutedText}" Foreground="{StaticResource AccentBrush}" Margin="8,0" />
+                            <TextBlock Text="{DynamicResource L.Edit}" Style="{StaticResource MutedText}" Foreground="{DynamicResource AccentBrush}" Margin="8,0" />
                         </Button>
                     </Grid>
                     <ItemsControl ItemsSource="{Binding VisibleWatchlist}" ItemTemplate="{StaticResource QuoteRowTemplate}" Focusable="False" />

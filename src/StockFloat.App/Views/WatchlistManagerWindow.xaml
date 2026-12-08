@@ -32,8 +32,8 @@
                      AutomationProperties.Name="Search ticker" ToolTip="{DynamicResource L.Wl.SearchTip}" />
         </DockPanel>
         <ListBox DockPanel.Dock="Top" ItemsSource="{Binding Results}" SelectedItem="{Binding SelectedResult}"
-                 MaxHeight="120" Margin="0,4,0,0" Background="{StaticResource PanelBackgroundBrush}"
-                 Foreground="{StaticResource ForegroundBrush}" BorderBrush="{StaticResource WindowBorderBrush}"
+                 MaxHeight="120" Margin="0,4,0,0" Background="{DynamicResource PanelBackgroundBrush}"
+                 Foreground="{DynamicResource ForegroundBrush}" BorderBrush="{DynamicResource WindowBorderBrush}"
                  Visibility="{Binding Results.Count, Converter={StaticResource Vis}}"
                  AutomationProperties.Name="Search results">
             <ListBox.ItemTemplate>
@@ -51,7 +51,7 @@
                 <Style TargetType="TextBlock" BasedOn="{StaticResource MutedText}">
                     <Style.Triggers>
                         <DataTrigger Binding="{Binding IsError}" Value="True">
-                            <Setter Property="Foreground" Value="{StaticResource DownBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
                         </DataTrigger>
                     </Style.Triggers>
                 </Style>
@@ -74,8 +74,8 @@
             </StackPanel>
         </Grid>
 
-        <ListBox ItemsSource="{Binding Items}" Background="{StaticResource PanelBackgroundBrush}"
-                 BorderBrush="{StaticResource WindowBorderBrush}" HorizontalContentAlignment="Stretch"
+        <ListBox ItemsSource="{Binding Items}" Background="{DynamicResource PanelBackgroundBrush}"
+                 BorderBrush="{DynamicResource WindowBorderBrush}" HorizontalContentAlignment="Stretch"
                  KeyboardNavigation.TabNavigation="Continue" AutomationProperties.Name="Watchlist symbols">
             <ListBox.ItemTemplate>
                 <DataTemplate DataType="{x:Type vm:WatchlistItemViewModel}">

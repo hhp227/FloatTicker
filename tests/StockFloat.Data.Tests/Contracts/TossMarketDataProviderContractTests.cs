@@ -111,6 +111,26 @@ public sealed class TossMarketDataProviderContractTests : MarketDataProviderCont
     }
 
     [Fact]
+    public async Task PolledQuotes_CarryStockNames()
+    {
+        await using var provider = CreateProvider();
+        await provider.StartAsync(CancellationToken.None);
+        await provider.SetSubscriptionsAsync(
+            [new Instrument("NVDA", InstrumentKind.Stock), new Instrument("005930", InstrumentKind.Stock), new Instrument("SOXL", InstrumentKind.Etf)],
+            CancellationToken.None);
+
+        var quotes = await CollectAsync<QuoteUpdated>(provider, count: 3);
+        var names = quotes.ToDictionary(q => q.Symbol, q => q.Name);
+        Assert.Equal("KRW", quotes.Single(q => q.Symbol == "005930").Currency);
+        Assert.Equal("USD", quotes.Single(q => q.Symbol == "NVDA").Currency);
+
+        Assert.Equal("엔비디아", names["NVDA"]);
+        Assert.Equal("삼성전자", names["005930"]);
+        Assert.Equal("X", names["SOXL"]); // Korean name is just the ticker → English name (the fake returns "X")
+        Assert.Single(Handler.Requests, r => r.RequestUri!.AbsolutePath.EndsWith("/stocks", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task UnchangedPrices_AreNotReEmitted()
     {
         await using var provider = CreateProvider();

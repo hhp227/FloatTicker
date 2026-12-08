@@ -79,7 +79,7 @@ public sealed partial class ChartDetailViewModel : ObservableObject, IDisposable
     /// <summary>"+12.34%" — current price vs. average cost.</summary>
     [ObservableProperty] public partial string CostReturnText { get; private set; } = string.Empty;
 
-    /// <summary>"+$15.20" per share vs. average cost.</summary>
+    /// <summary>"+$15.20" (or "+₩1,200") per share vs. average cost.</summary>
     [ObservableProperty] public partial string CostDiffText { get; private set; } = string.Empty;
 
     [ObservableProperty] public partial PriceDirection CostDirection { get; private set; }
@@ -388,9 +388,12 @@ public sealed partial class ChartDetailViewModel : ObservableObject, IDisposable
         }
     }
 
-    private static string Format(decimal value) => value.ToString("N2", Inv);
+    /// <summary>Decimals for prices on the chart: none for Korean won, 2 otherwise.</summary>
+    public int PriceDecimals => QuoteFormatter.IsWon(Row.Quote.Currency) ? 0 : 2;
 
-    private static string FormatPrice(decimal value) => "$" + value.ToString("N2", Inv);
+    private string Format(decimal value) => QuoteFormatter.Number(value, Row.Quote.Currency);
+
+    private string FormatPrice(decimal value) => QuoteFormatter.Money(value, Row.Quote.Currency);
 }
 
 /// <summary>One range button.</summary>

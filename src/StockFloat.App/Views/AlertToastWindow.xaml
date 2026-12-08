@@ -5,9 +5,9 @@
         Width="320" SizeToContent="Height"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
         Topmost="True" ShowInTaskbar="False" ShowActivated="False"
-        Foreground="{StaticResource ForegroundBrush}" FontFamily="{StaticResource UiFont}" FontSize="12"
+        Foreground="{DynamicResource ForegroundBrush}" FontFamily="{StaticResource UiFont}" FontSize="12"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Ideal">
-    <Border Margin="6" CornerRadius="10" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
+    <Border Margin="6" CornerRadius="10" Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1"
             Cursor="Hand" MouseLeftButtonUp="Body_Click">
         <Border.Effect>
             <DropShadowEffect BlurRadius="12" ShadowDepth="2" Opacity="0.5" />
@@ -15,14 +15,14 @@
         <DockPanel Margin="12,10,8,12">
             <Button DockPanel.Dock="Right" VerticalAlignment="Top" Content="&#xE711;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                     FontSize="10" Width="22" Height="22" Background="Transparent" BorderThickness="0" Cursor="Hand"
-                    Foreground="{StaticResource MutedForegroundBrush}" Click="Close_Click" AutomationProperties.Name="Close" />
+                    Foreground="{DynamicResource MutedForegroundBrush}" Click="Close_Click" AutomationProperties.Name="Close" />
             <StackPanel>
                 <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="&#xEA8F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{StaticResource AccentBrush}"
+                    <TextBlock Text="&#xEA8F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{DynamicResource AccentBrush}"
                                VerticalAlignment="Center" Margin="0,0,6,0" />
                     <TextBlock x:Name="TitleText" FontWeight="SemiBold" FontSize="13" TextWrapping="Wrap" />
                 </StackPanel>
-                <TextBlock x:Name="BodyText" Foreground="{StaticResource MutedForegroundBrush}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                <TextBlock x:Name="BodyText" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,4,0,0" TextWrapping="Wrap" />
             </StackPanel>
         </DockPanel>
     </Border>

@@ -19,6 +19,19 @@ public sealed record UserSettings
     public CloseBehavior CloseBehavior { get; init; } = CloseBehavior.HideToTray;
     public string MarketTimeZoneId { get; init; } = "America/New_York";
     public string ProviderId { get; init; } = "mock";
+
+    /// <summary>Fetch US indices the data source lacks (e.g. Toss) from Yahoo Finance (unofficial). On by default.</summary>
+    [JsonIgnore]
+    public bool YahooIndicesEnabled
+    {
+        get => YahooIndicesSetting ?? true;
+        init => YahooIndicesSetting = value;
+    }
+
+    /// <summary>Stored form of <see cref="YahooIndicesEnabled"/>: the JSON source generator gives a missing field the
+    /// type default, so a nullable keeps "absent" (older files) distinct from an explicit "off".</summary>
+    [JsonPropertyName("yahooIndicesEnabled")]
+    public bool? YahooIndicesSetting { get; init; }
     public WindowSettings Window { get; init; } = new();
 
     /// <summary>Notify when a watchlist price comes within <see cref="CostAlertThresholdPercent"/> of the user's average cost.</summary>

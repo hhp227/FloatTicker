@@ -83,7 +83,10 @@ public sealed class TossMarketDataProvider : IMarketDataProvider, IReconnectable
     private readonly List<Instrument> _wanted = [];
     private readonly HashSet<string> _reportedUnsupported = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, DailyBars> _daily = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, (decimal Price, DateTimeOffset? Time, decimal? PreviousClose)> _lastEmitted =
+
+    /// <summary>Display names from <c>/stocks</c>, fetched once per symbol; null when Toss has none (not retried).</summary>
+    private readonly ConcurrentDictionary<string, string?> _names = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (decimal Price, DateTimeOffset? Time, decimal? PreviousClose, string? Name)> _lastEmitted =
         new(StringComparer.OrdinalIgnoreCase);
     private readonly CancellationTokenSource _cts = new();
     private Task? _pollLoop;
@@ -499,6 +502,8 @@ public sealed class TossMarketDataProvider : IMarketDataProvider, IReconnectable
             }
         }
 
+        await RefreshNamesAsync(symbols, ct).ConfigureAwait(false);
+
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         RestResult<List<TossPrice>>? last = null;
         foreach (var chunk in symbols.Chunk(MaxSymbolsPerRequest))
@@ -522,7 +527,7 @@ public sealed class TossMarketDataProvider : IMarketDataProvider, IReconnectable
                 bool changed;
                 lock (_gate)
                 {
-                    var key = (quote.Price, quote.MarketTime, quote.PreviousClose);
+                    var key = (quote.Price, quote.MarketTime, quote.PreviousClose, quote.Name);
                     changed = !_lastEmitted.TryGetValue(wanted, out var previous) || previous != key;
                     _lastEmitted[wanted] = key;
                 }
@@ -606,7 +611,43 @@ public sealed class TossMarketDataProvider : IMarketDataProvider, IReconnectable
     {
         var now = _time.GetUtcNow();
         return new QuoteUpdated(symbol, price.LastPrice!.Value, PreviousCloseAt(symbol, price.Timestamp ?? now),
-            Volume: null, price.Timestamp, now);
+            Volume: null, price.Timestamp, now, _names.GetValueOrDefault(symbol), Currency: price.Currency);
+    }
+
+    /// <summary>Looks up names for symbols not seen before (one request per 200). Failures are retried on a later poll.</summary>
+    private async Task RefreshNamesAsync(List<string> symbols, CancellationToken ct)
+    {
+        var unknown = symbols.Where(s => !_names.ContainsKey(s)).ToList();
+        foreach (var chunk in unknown.Chunk(MaxSymbolsPerRequest))
+        {
+            var result = await _rest!.GetStocksAsync(chunk, ct).ConfigureAwait(false);
+            if (!result.Succeeded)
+            {
+                return; // the price request reports the failure; names are best-effort
+            }
+
+            foreach (var symbol in chunk)
+            {
+                var info = result.Value!.FirstOrDefault(i => string.Equals(i.Symbol, symbol, StringComparison.OrdinalIgnoreCase));
+                _names[symbol] = DisplayName(info);
+            }
+        }
+    }
+
+    /// <summary>The Korean name, or the English one when the Korean "name" is missing or just the ticker (e.g. SOXL).</summary>
+    private static string? DisplayName(TossStockInfo? info)
+    {
+        if (info is null)
+        {
+            return null;
+        }
+
+        var name = info.Name?.Trim();
+        var english = info.EnglishName?.Trim();
+        var nameIsTicker = string.Equals(name, info.Symbol?.Trim(), StringComparison.OrdinalIgnoreCase);
+        return !string.IsNullOrEmpty(name) && !nameIsTicker ? name
+            : !string.IsNullOrEmpty(english) ? english
+            : string.IsNullOrEmpty(name) ? null : name;
     }
 
     /// <summary>Close of the latest daily bar whose business day had ended by <paramref name="asOf"/>.</summary>

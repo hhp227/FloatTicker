@@ -501,6 +501,9 @@ public sealed class MarketDataService : IAsyncDisposable
                 MarketTime = u.MarketTime ?? q.MarketTime,
                 ErrorReason = null,
                 IsUnsupported = false,
+                IsRealTime = u.IsRealTime ?? q.IsRealTime,
+                Source = u.Source ?? q.Source,
+                Currency = string.IsNullOrWhiteSpace(u.Currency) ? q.Currency : u.Currency.ToUpperInvariant(),
             };
         });
     }

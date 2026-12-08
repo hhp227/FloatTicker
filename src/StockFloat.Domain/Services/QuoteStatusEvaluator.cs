@@ -27,7 +27,7 @@ public static class QuoteStatusEvaluator
             return QuoteDataStatus.Stale;
         }
 
-        return providerIsRealTime ? QuoteDataStatus.Live : QuoteDataStatus.Delayed;
+        return quote.IsRealTime ?? providerIsRealTime ? QuoteDataStatus.Live : QuoteDataStatus.Delayed;
     }
 
     public static bool IsFresh(QuoteDataStatus status) => status is QuoteDataStatus.Live or QuoteDataStatus.Delayed;

@@ -5,7 +5,10 @@ using StockFloat.Domain.Models;
 
 namespace StockFloat.App.ViewModels;
 
-/// <summary>Number formatting for rows (ui-contract): thousands separators, 2 dp, explicit sign, N/A / ERR for missing values.</summary>
+/// <summary>
+/// Number formatting for rows (ui-contract): thousands separators, explicit sign, N/A / ERR for missing values.
+/// US dollars: "$" and 2 dp. Korean won: "₩" and no decimals. Indices: 2 dp, no symbol.
+/// </summary>
 public static class QuoteFormatter
 {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
@@ -17,16 +20,25 @@ public static class QuoteFormatter
             return MissingValue(q);
         }
 
-        return q.Kind == InstrumentKind.Index ? p.ToString("N2", Inv) : "$" + p.ToString("N2", Inv);
+        return q.Kind == InstrumentKind.Index ? p.ToString("N2", Inv) : Money(p, q.Currency);
     }
+
+    public static bool IsWon(string? currency) => string.Equals(currency, "KRW", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Number without currency symbol: 0 dp for won, 2 dp otherwise.</summary>
+    public static string Number(decimal value, string? currency) =>
+        IsWon(currency) ? Math.Round(value, 0, MidpointRounding.AwayFromZero).ToString("N0", Inv) : value.ToString("N2", Inv);
+
+    /// <summary>"$183.38" / "₩193,300".</summary>
+    public static string Money(decimal value, string? currency) => (IsWon(currency) ? "₩" : "$") + Number(value, currency);
 
     public static string MissingValue(Quote q) => q.IsUnsupported ? "N/A" : q.DataStatus == QuoteDataStatus.Error ? "ERR" : "—";
 
-    public static string Change(decimal? change) => change switch
+    public static string Change(decimal? change, string? currency = null) => change switch
     {
         null => string.Empty,
-        > 0m => "+" + change.Value.ToString("N2", Inv),
-        _ => change.Value.ToString("N2", Inv),
+        > 0m => "+" + Number(change.Value, currency),
+        _ => Number(change.Value, currency),
     };
 
     public static string Percent(decimal? percent) => percent switch

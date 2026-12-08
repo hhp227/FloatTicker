@@ -47,17 +47,29 @@ public sealed partial class SettingsViewModel : ObservableObject
         _market = market;
         AlwaysOnTop = main.AlwaysOnTop;
         HideToTrayOnClose = settings.Current.CloseBehavior == CloseBehavior.HideToTray;
+        IsLightTheme = AppThemes.Normalize(settings.Current.Theme) == AppThemes.Light;
         Languages = [new(AppLanguages.Auto), new(AppLanguages.English), new(AppLanguages.Korean)];
         SelectedLanguage = Languages.First(l => l.Code == AppLanguages.Normalize(settings.Current.Language));
         Providers = registry.Registrations.Select(r => new ProviderOption(r.Id, r.DisplayName, r.RequiresApiKey)).ToList();
         SelectedProvider = Providers.FirstOrDefault(p => string.Equals(p.Id, settings.Current.ProviderId, StringComparison.OrdinalIgnoreCase))
                            ?? Providers.First(p => p.Id == ProviderRegistry.MockId);
         CostAlertEnabled = settings.Current.CostAlertEnabled;
+        YahooIndicesEnabled = settings.Current.YahooIndicesEnabled;
         CostAlertThresholdText = settings.Current.CostAlertThresholdPercent.ToString("0.##", CultureInfo.InvariantCulture);
         UpdateKeyStatus();
     }
 
     public IReadOnlyList<ProviderOption> Providers { get; }
+
+    /// <summary>Indices from Yahoo Finance when the data source has none; applied by restarting the current provider.</summary>
+    [ObservableProperty] public partial bool YahooIndicesEnabled { get; set; }
+
+    partial void OnYahooIndicesEnabledChanged(bool value)
+    {
+        _settings.Update(s => s with { YahooIndicesEnabled = value });
+        _registry.OverlayEnabled = value;
+        _ = _market.SwitchProviderAsync(_market.ProviderId ?? _settings.Current.ProviderId, CancellationToken.None);
+    }
 
     [ObservableProperty] public partial bool CostAlertEnabled { get; set; }
 
@@ -95,6 +107,23 @@ public sealed partial class SettingsViewModel : ObservableObject
         _settings.Update(s => s with { Language = value.Code });
         Localizer.Current.Apply(value.Code);
         UpdateKeyStatus();
+    }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsDarkTheme))]
+    public partial bool IsLightTheme { get; set; }
+
+    public bool IsDarkTheme
+    {
+        get => !IsLightTheme;
+        set => IsLightTheme = !value;
+    }
+
+    partial void OnIsLightThemeChanged(bool value)
+    {
+        var theme = value ? AppThemes.Light : AppThemes.Dark;
+        _settings.Update(s => s with { Theme = theme });
+        ThemeManager.Apply(theme);
     }
 
     [ObservableProperty] public partial bool AlwaysOnTop { get; set; }

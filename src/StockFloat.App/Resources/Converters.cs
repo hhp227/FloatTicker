@@ -30,9 +30,9 @@ public sealed class StatusToneToBrushConverter : IValueConverter
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
         DirectionToBrushConverter.Lookup(value switch
         {
-            StatusTone.Ok => "UpBrush",
+            StatusTone.Ok => "SuccessBrush",
             StatusTone.Warning => "WarningBrush",
-            StatusTone.Error => "DownBrush",
+            StatusTone.Error => "ErrorBrush",
             _ => "MutedForegroundBrush",
         });
 

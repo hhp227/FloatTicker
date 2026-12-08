@@ -20,7 +20,8 @@ public sealed partial class QuoteRowViewModel : ObservableObject
         Quote = Quote.Empty(instrument);
         PriceText = QuoteFormatter.MissingValue(Quote);
         Subtitle = IndexFullName(instrument.Symbol) ?? instrument.Name ?? string.Empty;
-        SubtitleExpanded = Subtitle;
+        Title = Subtitle.Length > 0 ? Subtitle : Symbol;
+        TickerExpanded = Symbol;
     }
 
     public string Symbol { get; }
@@ -48,8 +49,11 @@ public sealed partial class QuoteRowViewModel : ObservableObject
     /// <summary>Second line, left (mini): company / index full name.</summary>
     [ObservableProperty] public partial string Subtitle { get; private set; } = string.Empty;
 
-    /// <summary>Second line, left (expanded): name · volume · receive time.</summary>
-    [ObservableProperty] public partial string SubtitleExpanded { get; private set; } = string.Empty;
+    /// <summary>Widget row/card first line: company or index name; the ticker until the name is known.</summary>
+    [ObservableProperty] public partial string Title { get; private set; } = string.Empty;
+
+    /// <summary>Widget row second line, left (expanded): ticker · volume · receive time.</summary>
+    [ObservableProperty] public partial string TickerExpanded { get; private set; } = string.Empty;
 
     /// <summary>Intraday points for the mini chart (US8).</summary>
     [ObservableProperty] public partial IReadOnlyList<PricePoint>? History { get; private set; }
@@ -85,7 +89,7 @@ public sealed partial class QuoteRowViewModel : ObservableObject
         Baseline = quote.PreviousClose;
         Name = Kind == InstrumentKind.Index ? null : quote.Name; // index label already is the name
         PriceText = QuoteFormatter.Price(quote);
-        ChangeText = quote.HasValue ? QuoteFormatter.Change(quote.Change) : string.Empty;
+        ChangeText = quote.HasValue ? QuoteFormatter.Change(quote.Change, quote.Currency) : string.Empty;
         ChangePercentText = quote.HasValue ? QuoteFormatter.Percent(quote.ChangePercent) : string.Empty;
         DirectionGlyph = QuoteFormatter.Glyph(quote);
         Direction = quote.Direction;
@@ -98,11 +102,8 @@ public sealed partial class QuoteRowViewModel : ObservableObject
 
         var name = Kind == InstrumentKind.Index ? IndexFullName(Symbol) ?? DisplayName : quote.Name ?? string.Empty;
         Subtitle = name;
-        var details = new List<string>();
-        if (name.Length > 0)
-        {
-            details.Add(name);
-        }
+        Title = name.Length > 0 ? name : Symbol;
+        var details = new List<string> { Symbol };
 
         if (quote.Volume is not null)
         {
@@ -114,7 +115,7 @@ public sealed partial class QuoteRowViewModel : ObservableObject
             details.Add(UpdatedText + " ET");
         }
 
-        SubtitleExpanded = string.Join(" · ", details);
+        TickerExpanded = string.Join(" · ", details);
         ChangeSummaryText = quote.HasValue && quote.Change is not null
             ? ChangeText + "  " + ChangePercentText
             : quote.HasValue ? string.Empty : QuoteFormatter.StatusName(quote);
@@ -185,7 +186,12 @@ public sealed partial class QuoteRowViewModel : ObservableObject
 
         if (q.PreviousClose is { } pc)
         {
-            lines.Add(L.Format("Quote.PrevClose", pc.ToString("N2", System.Globalization.CultureInfo.InvariantCulture)));
+            lines.Add(L.Format("Quote.PrevClose", QuoteFormatter.Number(pc, q.Currency)));
+        }
+
+        if (q.Source is { Length: > 0 } source)
+        {
+            lines.Add(L.Format("Quote.Source", source));
         }
 
         if (q.ErrorReason is { Length: > 0 } reason)
