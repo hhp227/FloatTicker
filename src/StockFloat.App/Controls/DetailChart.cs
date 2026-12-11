@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using StockFloat.App.ViewModels;
 using StockFloat.Domain.Models;
 
@@ -86,6 +87,30 @@ public sealed class DetailChart : FrameworkElement
         nameof(LowLabel), typeof(string), typeof(DetailChart),
         new FrameworkPropertyMetadata("Low", FrameworkPropertyMetadataOptions.AffectsRender));
 
+    /// <summary>Candlesticks instead of the price line (detailed view only).</summary>
+    public static readonly DependencyProperty CandlesProperty = DependencyProperty.Register(
+        nameof(Candles), typeof(bool), typeof(DetailChart),
+        new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    /// <summary>Simple view (toss-style): no axes, grid or overlays; dotted reference lines and a haloed live marker.</summary>
+    public static readonly DependencyProperty SimpleProperty = DependencyProperty.Register(
+        nameof(Simple), typeof(bool), typeof(DetailChart),
+        new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender, OnSimpleChanged));
+
+    /// <summary>Start of the time span the simple view's x axis covers (e.g. the session open); null fits the points.</summary>
+    public static readonly DependencyProperty DomainStartProperty = DependencyProperty.Register(
+        nameof(DomainStart), typeof(DateTimeOffset?), typeof(DetailChart),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public static readonly DependencyProperty DomainEndProperty = DependencyProperty.Register(
+        nameof(DomainEnd), typeof(DateTimeOffset?), typeof(DetailChart),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    /// <summary>Currency sign before prices in the simple view's high/low captions ("$", "₩").</summary>
+    public static readonly DependencyProperty PricePrefixProperty = DependencyProperty.Register(
+        nameof(PricePrefix), typeof(string), typeof(DetailChart),
+        new FrameworkPropertyMetadata(string.Empty, FrameworkPropertyMetadataOptions.AffectsRender));
+
     private const double AxisRightWidth = 58;
     private const double AxisBottomHeight = 20;
     private const double TopPad = 8;
@@ -96,10 +121,52 @@ public sealed class DetailChart : FrameworkElement
 
     private Point? _hover;
 
+    // Line widths and markers follow the window size: the size at the first render is 1×, a smaller window draws
+    // proportionally thinner lines (a larger one thicker), within MinScale…MaxScale.
+    private const double MinScale = 0.4;
+    private const double MaxScale = 2;
+    private Size? _referenceSize;
+    private double _scale = 1;
+
+    // Pulsing ring around the live marker; created on first use, stopped while unloaded or not in simple view.
+    private AnimationClock? _pulseRadius;
+    private AnimationClock? _pulseOpacity;
+
     public DetailChart()
     {
         // Transparent background so the whole area receives mouse moves.
         Cursor = Cursors.Cross;
+        Unloaded += (_, _) => StopPulse();
+    }
+
+    public bool Candles
+    {
+        get => (bool)GetValue(CandlesProperty);
+        set => SetValue(CandlesProperty, value);
+    }
+
+    public bool Simple
+    {
+        get => (bool)GetValue(SimpleProperty);
+        set => SetValue(SimpleProperty, value);
+    }
+
+    public DateTimeOffset? DomainStart
+    {
+        get => (DateTimeOffset?)GetValue(DomainStartProperty);
+        set => SetValue(DomainStartProperty, value);
+    }
+
+    public DateTimeOffset? DomainEnd
+    {
+        get => (DateTimeOffset?)GetValue(DomainEndProperty);
+        set => SetValue(DomainEndProperty, value);
+    }
+
+    public string PricePrefix
+    {
+        get => (string)GetValue(PricePrefixProperty);
+        set => SetValue(PricePrefixProperty, value);
     }
 
     public IReadOnlyList<PricePoint>? Points
@@ -227,8 +294,15 @@ public sealed class DetailChart : FrameworkElement
         var w = ActualWidth;
         var h = ActualHeight;
         dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, w, h)); // hit-testable surface
+        _scale = SizeScale(w, h);
 
         var points = Points;
+        if (Simple)
+        {
+            RenderSimple(dc, points, w, h);
+            return;
+        }
+
         var plotW = w - AxisRightWidth;
         var plotH = h - AxisBottomHeight - TopPad;
         if (points is not { Count: >= 2 } || plotW < 40 || plotH < 30)
@@ -242,13 +316,14 @@ public sealed class DetailChart : FrameworkElement
         var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
 
         // ---- value range ----
+        var candles = Candles;
         var min = double.MaxValue;
         var max = double.MinValue;
         foreach (var p in points)
         {
             var v = (double)p.Price;
-            min = Math.Min(min, v);
-            max = Math.Max(max, v);
+            min = Math.Min(min, candles && p.Low is { } l ? Math.Min(v, (double)l) : v);
+            max = Math.Max(max, candles && p.High is { } hh ? Math.Max(v, (double)hh) : v);
         }
 
         double? baseline = Baseline is { } b && b > 0m ? (double)b : null;
@@ -346,7 +421,7 @@ public sealed class DetailChart : FrameworkElement
 
         line.Freeze();
 
-        if (Stroke is SolidColorBrush solid)
+        if (!candles && Stroke is SolidColorBrush solid)
         {
             var area = new StreamGeometry();
             using (var ctx = area.Open())
@@ -394,9 +469,16 @@ public sealed class DetailChart : FrameworkElement
             dc.DrawText(caption, new Point(4, cy));
         }
 
-        var pen = new Pen(Stroke, 1.8) { LineJoin = PenLineJoin.Round };
-        pen.Freeze();
-        dc.DrawGeometry(null, pen, line);
+        if (candles)
+        {
+            DrawCandles(dc, points, XI, Y, plotW);
+        }
+        else
+        {
+            var pen = new Pen(Stroke, 1.3 * _scale) { LineJoin = PenLineJoin.Round };
+            pen.Freeze();
+            dc.DrawGeometry(null, pen, line);
+        }
 
         if (ShowExtremes)
         {
@@ -425,7 +507,7 @@ public sealed class DetailChart : FrameworkElement
             crossPen.Freeze();
             dc.DrawLine(crossPen, new Point(Math.Round(px) + 0.5, TopPad), new Point(Math.Round(px) + 0.5, TopPad + plotH));
             dc.DrawLine(crossPen, new Point(0, Math.Round(py) + 0.5), new Point(plotW, Math.Round(py) + 0.5));
-            dc.DrawEllipse(Stroke, new Pen(Find("CardBrush", Brushes.Black), 2), new Point(px, py), 4, 4);
+            dc.DrawEllipse(Stroke, new Pen(Find("CardBrush", Brushes.Black), 1.5 * _scale), new Point(px, py), 3 * _scale, 3 * _scale);
 
             var label = ToZone(nearest.Time).ToString(HoverTimeFormat, Inv) + "   " + nearest.Price.ToString(PriceFormat, Inv);
             if (baseline is { } bp && bp > 0)
@@ -453,6 +535,290 @@ public sealed class DetailChart : FrameworkElement
             dc.DrawRoundedRectangle(Find("PillBackgroundBrush", Brushes.Black), new Pen(Find("WindowBorderBrush", Brushes.Gray), 1),
                 new Rect(bx, by, boxW, boxH), 6, 6);
             dc.DrawText(text, new Point(bx + 7, by + 4));
+        }
+    }
+
+    /// <summary>
+    /// Simple view, after the toss / kakaopay "simple" chart: only the price line, dotted previous-close and
+    /// average-cost lines, high/low captions and a haloed live marker. With <see cref="DomainStart"/>/<see cref="DomainEnd"/>
+    /// (1D: the whole session) the x axis is fixed, so the line starts at the left and grows to the right during the day.
+    /// </summary>
+    private void RenderSimple(DrawingContext dc, IReadOnlyList<PricePoint>? points, double w, double h)
+    {
+        const double LeftPad = 6;
+        const double RightPad = 18; // room for the marker's halo at the right edge
+        const double CaptionH = 18; // high caption above, low caption below the line
+        var plotW = w - LeftPad - RightPad;
+        var top = CaptionH + 4;
+        var bottom = h - CaptionH - 4;
+        if (points is not { Count: >= 1 } || plotW < 40 || bottom - top < 30)
+        {
+            StopPulse();
+            return;
+        }
+
+        var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        var muted = Find("MutedForegroundBrush", Brushes.Gray);
+
+        // ---- value range (no rounding to grid steps: the line uses the full height) ----
+        var min = double.MaxValue;
+        var max = double.MinValue;
+        foreach (var p in points)
+        {
+            min = Math.Min(min, (double)p.Price);
+            max = Math.Max(max, (double)p.Price);
+        }
+
+        double? baseline = Baseline is { } b && b > 0m ? (double)b : null;
+        double? cost = AverageCost is { } ac && ac > 0m ? (double)ac : null;
+        foreach (var v in new[] { baseline, cost })
+        {
+            if (v is { } r)
+            {
+                min = Math.Min(min, r);
+                max = Math.Max(max, r);
+            }
+        }
+
+        if (max - min <= 0)
+        {
+            var d = Math.Max(Math.Abs(max) * 0.001, 0.01);
+            min -= d;
+            max += d;
+        }
+
+        double Y(double v) => top + ((1 - ((v - min) / (max - min))) * (bottom - top));
+
+        // ---- time axis: the given domain (fixed session), else the points' own span ----
+        Func<int, double> xi;
+        Func<double, int> indexAt;
+        if (DomainStart is { } ds && DomainEnd is { } de && de > ds)
+        {
+            var d0 = ds.ToUnixTimeSeconds();
+            var dSpan = (double)Math.Max(1, de.ToUnixTimeSeconds() - d0);
+            xi = i => LeftPad + (Math.Clamp((points[i].Time.ToUnixTimeSeconds() - d0) / dSpan, 0, 1) * plotW);
+            indexAt = x => Nearest(points, d0 + (long)((x - LeftPad) / plotW * dSpan));
+        }
+        else if (points.Count == 1)
+        {
+            xi = _ => LeftPad;
+            indexAt = _ => 0;
+        }
+        else if (EvenSpacing)
+        {
+            xi = i => LeftPad + (i / (double)(points.Count - 1) * plotW);
+            indexAt = x => (int)Math.Clamp(Math.Round((x - LeftPad) / plotW * (points.Count - 1)), 0, points.Count - 1);
+        }
+        else
+        {
+            var t0 = points[0].Time.ToUnixTimeSeconds();
+            var span = (double)Math.Max(1, points[^1].Time.ToUnixTimeSeconds() - t0);
+            xi = i => LeftPad + ((points[i].Time.ToUnixTimeSeconds() - t0) / span * plotW);
+            indexAt = x => Nearest(points, t0 + (long)((x - LeftPad) / plotW * span));
+        }
+
+        // ---- dotted reference lines ----
+        if (baseline is { } y0)
+        {
+            var basePen = new Pen(muted, 1) { DashStyle = new DashStyle([1, 3], 0), DashCap = PenLineCap.Round };
+            basePen.Freeze();
+            var yy = Math.Round(Y(y0)) + 0.5;
+            dc.DrawLine(basePen, new Point(LeftPad, yy), new Point(w - RightPad, yy));
+        }
+
+        if (cost is { } yc)
+        {
+            var costBrush = Find("AverageCostBrush", Brushes.LimeGreen);
+            var caption = Text(AverageCostLabel, costBrush, dpi);
+            var costPen = new Pen(costBrush, 1.2) { DashStyle = new DashStyle([1, 3], 0), DashCap = PenLineCap.Round };
+            costPen.Freeze();
+            var yy = Math.Round(Y(yc)) + 0.5;
+            var lineEnd = w - caption.Width - 6;
+            dc.DrawLine(costPen, new Point(LeftPad, yy), new Point(lineEnd, yy));
+            dc.DrawText(caption, new Point(lineEnd + 4, yy - (caption.Height / 2)));
+        }
+
+        // ---- price line ----
+        if (points.Count >= 2)
+        {
+            var line = new StreamGeometry();
+            using (var ctx = line.Open())
+            {
+                // Simplified like the apps' simple charts: a vertex at most every 7 px at the first size (a minute-bar 1D
+                // day then reads like ~10-minute steps, while 1H keeps its minutes). The gap shrinks with the window, so a
+                // smaller chart keeps about the same detail instead of getting coarser. The last point is always drawn.
+                var minGap = Math.Max(2, 7 * Math.Min(_scale, 1));
+                ctx.BeginFigure(new Point(xi(0), Y((double)points[0].Price)), false, false);
+                var lastX = xi(0);
+                for (var i = 1; i < points.Count; i++)
+                {
+                    var x = xi(i);
+                    if (x - lastX < minGap && i < points.Count - 1)
+                    {
+                        continue;
+                    }
+
+                    ctx.LineTo(new Point(x, Y((double)points[i].Price)), true, true);
+                    lastX = x;
+                }
+            }
+
+            line.Freeze();
+            var pen = new Pen(Stroke, 1.4 * _scale) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            pen.Freeze();
+            dc.DrawGeometry(null, pen, line);
+
+            if (ShowExtremes)
+            {
+                DrawExtremes(dc, points, xi, Y, w, 0, h, dpi, muted, PricePrefix);
+            }
+        }
+
+        // ---- live marker: dot with a soft halo and a pulsing ring (as in the toss / kakaopay apps) ----
+        var last = new Point(xi(points.Count - 1), Y((double)points[^1].Price));
+        DrawHalo(dc, last, pulse: true);
+
+        // ---- hover: vertical guide, haloed dot and a read-out at the top ----
+        if (_hover is { } hp && hp.X >= LeftPad && hp.X <= LeftPad + plotW && points.Count >= 2)
+        {
+            var index = indexAt(hp.X);
+            var px = xi(index);
+            var py = Y((double)points[index].Price);
+            var guide = new Pen(muted, 1) { DashStyle = new DashStyle([2, 2], 0) };
+            guide.Freeze();
+            dc.DrawLine(guide, new Point(Math.Round(px) + 0.5, top), new Point(Math.Round(px) + 0.5, bottom));
+            DrawHalo(dc, new Point(px, py), pulse: false);
+
+            var p = points[index];
+            var label = ToZone(p.Time).ToString(HoverTimeFormat, Inv) + "   " + PricePrefix + p.Price.ToString(PriceFormat, Inv);
+            if (baseline is { } bp)
+            {
+                var pct = ((double)p.Price - bp) / bp * 100;
+                label += "   " + (pct > 0 ? "+" : string.Empty) + pct.ToString("0.00", Inv) + "%";
+            }
+
+            var text = Text(label, Find("ForegroundBrush", Brushes.White), dpi, 11);
+            var boxW = text.Width + 14;
+            var boxH = text.Height + 6;
+            var bx = Math.Clamp(px - (boxW / 2), 0, Math.Max(0, w - boxW));
+            dc.DrawRoundedRectangle(Find("PillBackgroundBrush", Brushes.Black), null, new Rect(bx, 0, boxW, boxH), 6, 6);
+            dc.DrawText(text, new Point(bx + 7, 3));
+        }
+    }
+
+    /// <summary>Marker dot in the line colour; the live one also sends out a fading ring.</summary>
+    private void DrawHalo(DrawingContext dc, Point center, bool pulse)
+    {
+        // Scaled as a whole around its centre (pulse ring and dot) so it shrinks with the line.
+        dc.PushTransform(new ScaleTransform(_scale, _scale, center.X, center.Y));
+        if (pulse)
+        {
+            var (radius, opacity) = EnsurePulse();
+            var ring = new Pen(Stroke, 1);
+            ring.Freeze();
+            dc.PushOpacity(1, opacity);
+            dc.DrawEllipse(null, ring, center, null, 3, radius, 3, radius);
+            dc.Pop();
+        }
+
+        dc.DrawEllipse(Stroke, null, center, 2.8, 2.8);
+        dc.Pop();
+    }
+
+    /// <summary>Line-width factor for the current size relative to the size at the first render.</summary>
+    private double SizeScale(double w, double h)
+    {
+        if (w <= 0 || h <= 0)
+        {
+            return 1;
+        }
+
+        _referenceSize ??= new Size(w, h);
+        var reference = _referenceSize.Value;
+        return Math.Clamp(Math.Min(w / reference.Width, h / reference.Height), MinScale, MaxScale);
+    }
+
+    private (AnimationClock Radius, AnimationClock Opacity) EnsurePulse()
+    {
+        if (_pulseRadius is null || _pulseOpacity is null)
+        {
+            var duration = new Duration(TimeSpan.FromSeconds(1.8));
+            var grow = new DoubleAnimation(3, 10, duration) { RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } };
+            var fade = new DoubleAnimation(0.8, 0, duration) { RepeatBehavior = RepeatBehavior.Forever };
+            Timeline.SetDesiredFrameRate(grow, 30); // a slow pulse needs no 60 fps
+            Timeline.SetDesiredFrameRate(fade, 30);
+            _pulseRadius = grow.CreateClock();
+            _pulseOpacity = fade.CreateClock();
+        }
+        else if (_pulseRadius.CurrentState == ClockState.Stopped)
+        {
+            _pulseRadius.Controller!.Begin();
+            _pulseOpacity.Controller!.Begin();
+        }
+
+        return (_pulseRadius, _pulseOpacity);
+    }
+
+    private void StopPulse()
+    {
+        _pulseRadius?.Controller?.Stop();
+        _pulseOpacity?.Controller?.Stop();
+    }
+
+    private static void OnSimpleChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is false)
+        {
+            ((DetailChart)d).StopPulse();
+        }
+    }
+
+    /// <summary>
+    /// Candlesticks in the theme's up/down colours. Points closer than a few pixels are merged into one candle (open of
+    /// the first, close of the last, highest high, lowest low), so a day of minute bars still gives readable candles and
+    /// daily ranges get one candle per day. Without open/high/low from the source the closes alone build each candle.
+    /// </summary>
+    private void DrawCandles(DrawingContext dc, IReadOnlyList<PricePoint> points, Func<int, double> x, Func<double, double> y, double plotW)
+    {
+        var minSlot = Math.Max(3, 6 * _scale);
+        var groups = new List<(int First, int Last)>();
+        var start = 0;
+        for (var i = 1; i <= points.Count; i++)
+        {
+            if (i == points.Count || x(i) - x(start) >= minSlot)
+            {
+                groups.Add((start, i - 1));
+                start = i;
+            }
+        }
+
+        var up = Find("UpBrush", Brushes.Red);
+        var down = Find("DownBrush", Brushes.Blue);
+        var flat = Find("FlatBrush", Brushes.Gray);
+        var body = Math.Clamp(plotW / groups.Count * 0.65, 1, 14);
+        decimal? previousClose = null;
+        foreach (var (first, last) in groups)
+        {
+            var open = points[first].Open ?? previousClose ?? points[first].Price;
+            var close = points[last].Price;
+            var high = Math.Max(open, close);
+            var low = Math.Min(open, close);
+            for (var i = first; i <= last; i++)
+            {
+                high = Math.Max(high, points[i].High ?? points[i].Price);
+                low = Math.Min(low, points[i].Low ?? points[i].Price);
+            }
+
+            previousClose = close;
+            var brush = close > open ? up : close < open ? down : flat;
+            var cx = Math.Round((x(first) + x(last)) / 2) + 0.5;
+            var wick = new Pen(brush, 1);
+            wick.Freeze();
+            dc.DrawLine(wick, new Point(cx, y((double)high)), new Point(cx, y((double)low)));
+            var top = y((double)Math.Max(open, close));
+            var bottom = y((double)Math.Min(open, close));
+            var left = Math.Clamp(cx - (body / 2), 0, Math.Max(0, plotW - body));
+            dc.DrawRectangle(brush, null, new Rect(left, top, body, Math.Max(1, bottom - top)));
         }
     }
 
@@ -566,7 +932,7 @@ public sealed class DetailChart : FrameworkElement
             if (drawn)
             {
                 geometry.Freeze();
-                var pen = new Pen(brush, 1.1) { LineJoin = PenLineJoin.Round };
+                var pen = new Pen(brush, 0.8 * _scale) { LineJoin = PenLineJoin.Round };
                 pen.Freeze();
                 dc.DrawGeometry(null, pen, geometry);
             }
@@ -580,7 +946,7 @@ public sealed class DetailChart : FrameworkElement
     /// <summary>Dots on the range's high and low with a "High 123.45" / "Low 120.10" caption beside each.</summary>
     private void DrawExtremes(
         DrawingContext dc, IReadOnlyList<PricePoint> points, Func<int, double> x, Func<double, double> y,
-        double plotW, double top, double bottom, double dpi)
+        double plotW, double top, double bottom, double dpi, Brush? color = null, string? prefix = null)
     {
         int hiIndex = 0, loIndex = 0;
         for (var i = 1; i < points.Count; i++)
@@ -601,7 +967,7 @@ public sealed class DetailChart : FrameworkElement
             return;
         }
 
-        var fg = Find("ForegroundBrush", Brushes.White);
+        var fg = color ?? Find("ForegroundBrush", Brushes.White);
         var ring = new Pen(Find("CardBrush", Brushes.Black), 1.5);
         ring.Freeze();
         Mark(hiIndex, HighLabel, above: true);
@@ -611,9 +977,9 @@ public sealed class DetailChart : FrameworkElement
         {
             var px = x(index);
             var py = y((double)points[index].Price);
-            dc.DrawEllipse(fg, ring, new Point(px, py), 3, 3);
+            dc.DrawEllipse(fg, ring, new Point(px, py), 2 * _scale, 2 * _scale);
 
-            var text = Text(caption + " " + points[index].Price.ToString(PriceFormat, Inv), fg, dpi);
+            var text = Text(caption + " " + prefix + points[index].Price.ToString(PriceFormat, Inv), fg, dpi);
             // Right of the dot unless that runs into the price axis; above the high, below the low, kept inside the plot.
             var tx = px + 6 + text.Width <= plotW ? px + 6 : Math.Max(0, px - 6 - text.Width);
             var ty = above ? py - text.Height - 2 : py + 2;

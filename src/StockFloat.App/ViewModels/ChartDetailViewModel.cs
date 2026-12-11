@@ -137,6 +137,17 @@ public sealed partial class ChartDetailViewModel : ObservableObject, IDisposable
 
     [ObservableProperty] public partial bool ShowExtendedHours { get; set; }
 
+    /// <summary>Candlesticks instead of the price line (detailed chart only).</summary>
+    [ObservableProperty] public partial bool ShowCandles { get; set; }
+
+    /// <summary>"Simple view": a clean line without axes or overlays; on 1D it grows left to right across the session.</summary>
+    [ObservableProperty] public partial bool SimpleView { get; set; }
+
+    /// <summary>Time span the chart's x axis covers (1D: the whole trading session); null fits the axis to the points.</summary>
+    [ObservableProperty] public partial DateTimeOffset? ChartDomainStart { get; private set; }
+
+    [ObservableProperty] public partial DateTimeOffset? ChartDomainEnd { get; private set; }
+
     /// <summary>Moving-average lines for the shown points (empty when off).</summary>
     [ObservableProperty] public partial IReadOnlyList<ChartLine>? ChartLines { get; private set; }
 
@@ -172,6 +183,17 @@ public sealed partial class ChartDetailViewModel : ObservableObject, IDisposable
         UpdateOverlays();
     }
 
+    partial void OnShowCandlesChanged(bool value) => SaveChart(c => c with { ShowCandles = value });
+
+    partial void OnSimpleViewChanged(bool value)
+    {
+        SaveChart(c => c with { SimpleView = value });
+        if (SelectedRange is ChartRange.Hour or ChartRange.Day)
+        {
+            UpdateChart(); // the simple 1H/1D views pick their own points (current clock hour, session up to its close)
+        }
+    }
+
     partial void OnShowExtendedHoursChanged(bool value)
     {
         SaveChart(c => c with { ShowExtendedHours = value });
@@ -196,6 +218,8 @@ public sealed partial class ChartDetailViewModel : ObservableObject, IDisposable
             ShowVolume = chart.ShowVolume;
             ShowMovingAverages = chart.ShowMovingAverages;
             ShowExtendedHours = chart.ShowExtendedHours;
+            SimpleView = chart.SimpleView;
+            ShowCandles = chart.ShowCandles;
 
             // Keep what the user is typing (even if not yet valid) unless it means something else than the saved periods.
             if (!MovingAverage.TryParsePeriods(MovingAveragePeriodsText, out var typed) || !typed.SequenceEqual(chart.MovingAveragePeriods))
@@ -387,7 +411,16 @@ public sealed partial class ChartDetailViewModel : ObservableObject, IDisposable
         switch (SelectedRange)
         {
             case ChartRange.Day:
-                SetChart(Row.History, Row.Baseline);
+                if (SimpleView && SimpleDay(Row.History) is { } simple)
+                {
+                    SetChart(simple.Points, simple.Baseline);
+                    (ChartDomainStart, ChartDomainEnd) = (simple.Points[0].Time, simple.End);
+                }
+                else
+                {
+                    SetChart(Row.History, Row.Baseline);
+                }
+
                 ChartDirection = Row.Direction;
                 RangeChangeText = Row.ChangePercentText;
                 ChartCaption = Row.ChartCaption;
@@ -396,6 +429,20 @@ public sealed partial class ChartDetailViewModel : ObservableObject, IDisposable
 
             case ChartRange.Hour:
                 var history = Row.History ?? [];
+                if (SimpleView && history.Count > 0)
+                {
+                    // Simple view: the current clock hour (e.g. 11:00–12:00) on a fixed axis, so the line grows from the
+                    // left like the 1D view; the change is measured from the last price before the hour began.
+                    var last = history[^1].Time.ToUniversalTime();
+                    var hourStart = new DateTimeOffset(last.Year, last.Month, last.Day, last.Hour, 0, 0, TimeSpan.Zero);
+                    var current = history.Where(p => p.Time >= hourStart).ToList();
+                    var before = history.LastOrDefault(p => p.Time < hourStart);
+                    SetChart(current, before?.Price ?? current[0].Price);
+                    (ChartDomainStart, ChartDomainEnd) = (current[0].Time, hourStart.AddHours(1));
+                    ChartMessage = null;
+                    break;
+                }
+
                 var from = history.Count > 0 ? history[^1].Time.AddHours(-1) : DateTimeOffset.MinValue;
                 var hour = history.Where(p => p.Time >= from).ToList();
                 SetChart(hour, hour.Count > 0 ? hour[0].Price : null);
@@ -414,10 +461,10 @@ public sealed partial class ChartDetailViewModel : ObservableObject, IDisposable
                 break;
         }
 
-        // Change over the range: last vs. first point.
-        if (ChartPoints is { Count: >= 2 } p && p[0].Price > 0m)
+        // Change over the range: last point vs. the baseline (the first point, or the price before the simple 1H hour).
+        if (ChartPoints is { Count: >= 2 } p && (ChartBaseline ?? p[0].Price) is var basis && basis > 0m)
         {
-            var change = (p[^1].Price - p[0].Price) / p[0].Price * 100m;
+            var change = (p[^1].Price - basis) / basis * 100m;
             ChartDirection = change switch { > 0m => PriceDirection.Up, < 0m => PriceDirection.Down, _ => PriceDirection.Flat };
             RangeChangeText = QuoteFormatter.Percent(Math.Round(change, 2));
             var format = SelectedRange <= ChartRange.Week ? "MM/dd HH:mm" : "yyyy-MM-dd";
@@ -435,6 +482,7 @@ public sealed partial class ChartDetailViewModel : ObservableObject, IDisposable
 
     private void SetChart(IReadOnlyList<PricePoint>? points, decimal? baseline)
     {
+        (ChartDomainStart, ChartDomainEnd) = ((DateTimeOffset?)null, (DateTimeOffset?)null);
         ChartPoints = points;
         ChartBaseline = baseline;
         UpdateOverlays();
@@ -472,6 +520,87 @@ public sealed partial class ChartDetailViewModel : ObservableObject, IDisposable
         }
 
         return lines;
+    }
+
+    /// <summary>
+    /// Points and axis end of the simple 1D chart. The axis runs from the first point to the session's close, so the line
+    /// starts at the left edge and grows to the right as the day goes on (as in the toss / kakaopay apps).
+    /// <list type="bullet">
+    /// <item>US stocks/ETFs: the day closes with the after-hours session at 20:00 ET (17:00 on early-close days). Trades
+    /// after that (overnight "day market") start the next day, as in toss: only they are shown, on an axis up to the next
+    /// 20:00 ET, measured against the regular close.</item>
+    /// <item>US indices: the regular 09:30–16:00 they report.</item>
+    /// <item>Korean won listings: closes at 15:30 KST, stretched to the last point when there is later (NXT) trading.</item>
+    /// </list>
+    /// </summary>
+    private (IReadOnlyList<PricePoint> Points, decimal? Baseline, DateTimeOffset End)? SimpleDay(IReadOnlyList<PricePoint>? points)
+    {
+        if (points is not { Count: >= 1 })
+        {
+            return null;
+        }
+
+        if (QuoteFormatter.IsWon(Row.Quote.Currency))
+        {
+            if (KoreaZone is not { } kst)
+            {
+                return null;
+            }
+
+            var date = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(points[^1].Time, kst).DateTime);
+            var close = At(date, new TimeOnly(15, 30), kst);
+            return (points, Row.Baseline, points[^1].Time > close ? points[^1].Time : close);
+        }
+
+        if (Zone is not { } et)
+        {
+            return null;
+        }
+
+        // Trading days run 04:00 ET → 04:00 ET (same rule as PriceHistory).
+        var day = DateOnly.FromDateTime((TimeZoneInfo.ConvertTime(points[^1].Time, et) - TimeSpan.FromHours(4)).DateTime);
+        var early = UsMarketHolidayCalendar.GetEarlyClose(day);
+        var regularClose = At(day, early ?? MarketSessionCalculator.RegularClose, et);
+        if (Row.Kind == InstrumentKind.Index)
+        {
+            var shown = points.Where(p => p.Time <= regularClose).ToList();
+            return shown.Count > 0 ? (shown, Row.Baseline, regularClose) : null;
+        }
+
+        var dayClose = At(day, early is null ? MarketSessionCalculator.AfterHoursClose : MarketSessionCalculator.EarlyCloseAfterHoursEnd, et);
+        if (points[^1].Time > dayClose)
+        {
+            // Overnight trading: a new day has begun at the after-hours close.
+            var overnight = points.Where(p => p.Time > dayClose).ToList();
+            var regular = points.LastOrDefault(p => p.Time <= regularClose)?.Price ?? Row.Baseline;
+            return (overnight, regular, dayClose.AddDays(1));
+        }
+
+        return (points, Row.Baseline, dayClose);
+
+        static DateTimeOffset At(DateOnly date, TimeOnly time, TimeZoneInfo zone) =>
+            new(TimeZoneInfo.ConvertTimeToUtc(date.ToDateTime(time, DateTimeKind.Unspecified), zone), TimeSpan.Zero);
+    }
+
+    private static readonly TimeZoneInfo? KoreaZone = FindZone("Asia/Seoul", "Korea Standard Time");
+
+    private static TimeZoneInfo? FindZone(params string[] ids)
+    {
+        foreach (var id in ids)
+        {
+            try
+            {
+                return TimeZoneInfo.FindSystemTimeZoneById(id);
+            }
+            catch (TimeZoneNotFoundException)
+            {
+            }
+            catch (InvalidTimeZoneException)
+            {
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Appends the latest live price so long-range charts end at the current price.</summary>
@@ -609,6 +738,9 @@ public sealed partial class ChartDetailViewModel : ObservableObject, IDisposable
 
     /// <summary>Decimals for prices on the chart: none for Korean won, 2 otherwise.</summary>
     public int PriceDecimals => QuoteFormatter.IsWon(Row.Quote.Currency) ? 0 : 2;
+
+    /// <summary>Currency sign for the simple chart's captions (none for index points).</summary>
+    public string PricePrefix => Row.Kind == InstrumentKind.Index ? string.Empty : QuoteFormatter.IsWon(Row.Quote.Currency) ? "₩" : "$";
 
     private string Format(decimal value) => QuoteFormatter.Number(value, Row.Quote.Currency);
 

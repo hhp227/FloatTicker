@@ -62,6 +62,12 @@ public sealed record ChartSettings
 
     /// <summary>Shade pre-market and after-hours parts of intraday US charts.</summary>
     public bool ShowExtendedHours { get; init; } = true;
+
+    /// <summary>Candlesticks instead of the price line on the detailed chart.</summary>
+    public bool ShowCandles { get; init; }
+
+    /// <summary>Simple view: no axes or overlays, and the 1D line grows left to right across the whole session.</summary>
+    public bool SimpleView { get; init; }
 }
 
 public sealed record WindowSettings

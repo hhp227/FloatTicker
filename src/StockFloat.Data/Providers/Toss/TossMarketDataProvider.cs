@@ -301,12 +301,24 @@ public sealed class TossMarketDataProvider : IMarketDataProvider, IReconnectable
         var points = new List<PricePoint>();
         DateOnly? day = null;
         DateTimeOffset? before = null;
+        var retries = 0;
         for (var page = 0; page < _options.MaxIntradayPages; page++)
         {
             var result = await _rest.GetCandlesAsync(instrument.Symbol, "1m", 200, before, ct).ConfigureAwait(false);
+            if (result.Failure == RestFailure.RateLimited && retries < _options.HistoryRateLimitRetries)
+            {
+                // Startup fetches every row's day at once and often hits the limit: sit out the pause and retry the
+                // same page. Giving up here left the row without a chart until the next snapshot refresh (5 min when closed).
+                retries++;
+                page--;
+                var wait = (result.RetryAt ?? _time.GetUtcNow() + TossRestClient.DefaultRateLimitPause) - _time.GetUtcNow();
+                await Task.Delay(Clamp(wait, TimeSpan.FromMilliseconds(200), TimeSpan.FromSeconds(5)), _time, ct).ConfigureAwait(false);
+                continue;
+            }
+
             if (!HandleFailure(result))
             {
-                return [];
+                return []; // a partial day would never be refetched (history then has points); try again next refresh
             }
 
             var reachedPreviousDay = false;
@@ -324,7 +336,7 @@ public sealed class TossMarketDataProvider : IMarketDataProvider, IReconnectable
                     break;
                 }
 
-                points.Add(new PricePoint(time, bar.Close.Value, VolumeOf(bar)));
+                points.Add(new PricePoint(time, bar.Close.Value, VolumeOf(bar), Positive(bar.Open), Positive(bar.High), Positive(bar.Low)));
             }
 
             before = result.Value.NextBefore;
@@ -429,7 +441,7 @@ public sealed class TossMarketDataProvider : IMarketDataProvider, IReconnectable
                     break;
                 }
 
-                points.Add(new PricePoint(time, bar.Close.Value, VolumeOf(bar)));
+                points.Add(new PricePoint(time, bar.Close.Value, VolumeOf(bar), Positive(bar.Open), Positive(bar.High), Positive(bar.Low)));
             }
 
             before = result.Value.NextBefore;
@@ -446,6 +458,8 @@ public sealed class TossMarketDataProvider : IMarketDataProvider, IReconnectable
 
         return points.OrderBy(p => p.Time).DistinctBy(p => p.Time).ToList();
     }
+
+    private static decimal? Positive(decimal? value) => value is > 0m ? value : null;
 
     private static TimeSpan Clamp(TimeSpan value, TimeSpan min, TimeSpan max) =>
         value < min ? min : value > max ? max : value;

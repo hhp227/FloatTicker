@@ -224,9 +224,13 @@
                                Foreground="{Binding ChartDirection, Converter={StaticResource DirectionBrush}}" />
                 </Grid>
                 <!-- "+ Indicators": opens a panel with the chart overlays (saved, shared by every chart window) -->
-                <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
-                    <ToggleButton x:Name="IndicatorsButton" HorizontalAlignment="Right" Content="{DynamicResource L.Detail.Indicators}"
+                <!-- "Simple view": toss-style chart without axes or overlays (saved, shared by every chart window) -->
+                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,6">
+                    <ToggleButton Style="{StaticResource ToggleChip}" Content="{DynamicResource L.Detail.SimpleView}"
+                                  IsChecked="{Binding SimpleView}" AutomationProperties.Name="Simple view" />
+                    <ToggleButton x:Name="IndicatorsButton" Content="{DynamicResource L.Detail.Indicators}"
                                   IsChecked="{Binding IsOpen, ElementName=IndicatorsPopup, Mode=TwoWay}"
+                                  Visibility="{Binding SimpleView, Converter={StaticResource Vis}, ConverterParameter=invert}"
                                   AutomationProperties.Name="Chart indicators">
                         <ToggleButton.Style>
                             <Style TargetType="ToggleButton" BasedOn="{StaticResource ToggleChip}">
@@ -263,6 +267,7 @@
                                            Visibility="{Binding MovingAveragePeriodsError, Converter={StaticResource Vis}}" />
                                 <TextBlock Text="{DynamicResource L.Detail.IndicatorPeriodsNote}" Style="{StaticResource MutedText}" FontSize="10"
                                            Margin="20,3,0,4" TextWrapping="Wrap" />
+                                <CheckBox Content="{DynamicResource L.Detail.IndicatorCandles}" IsChecked="{Binding ShowCandles}" />
                                 <CheckBox Content="{DynamicResource L.Detail.IndicatorVolume}" IsChecked="{Binding ShowVolume}" />
                                 <CheckBox Content="{DynamicResource L.Detail.IndicatorExtendedHours}" IsChecked="{Binding ShowExtendedHours}" />
                                 <TextBlock Text="{DynamicResource L.Detail.IndicatorExtendedHoursNote}" Style="{StaticResource MutedText}" FontSize="10"
@@ -270,7 +275,7 @@
                             </StackPanel>
                         </Border>
                     </Popup>
-                </Grid>
+                </StackPanel>
                 <Grid>
                     <ctl:DetailChart Points="{Binding ChartPoints}" Baseline="{Binding ChartBaseline}"
                                      EvenSpacing="{Binding EvenSpacing}" HoverTimeFormat="{Binding HoverTimeFormat}"
@@ -281,6 +286,9 @@
                                      HighLabel="{DynamicResource L.Detail.High}"
                                      LowLabel="{DynamicResource L.Detail.Low}"
                                      TimeZone="{Binding Zone}"
+                                     Simple="{Binding SimpleView}" Candles="{Binding ShowCandles}"
+                                     DomainStart="{Binding ChartDomainStart}" DomainEnd="{Binding ChartDomainEnd}"
+                                     PricePrefix="{Binding PricePrefix}"
                                      Stroke="{Binding ChartDirection, Converter={StaticResource DirectionBrush}}" />
                     <TextBlock Text="{Binding ChartMessage}" Style="{StaticResource MutedText}" FontSize="12"
                                HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" TextWrapping="Wrap"

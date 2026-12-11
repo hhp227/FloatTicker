@@ -227,6 +227,10 @@ public sealed class YahooIndexSource
         var volumes = quotes[0].TryGetProperty("volume", out var v) && v.ValueKind == JsonValueKind.Array ? v : default;
         var hasVolumes = volumes.ValueKind == JsonValueKind.Array && volumes.GetArrayLength() >= closes.GetArrayLength();
 
+        var opens = Series(quotes[0], "open", closes.GetArrayLength());
+        var highs = Series(quotes[0], "high", closes.GetArrayLength());
+        var lows = Series(quotes[0], "low", closes.GetArrayLength());
+
         var count = Math.Min(times.GetArrayLength(), closes.GetArrayLength());
         for (var i = 0; i < count; i++)
         {
@@ -237,11 +241,23 @@ public sealed class YahooIndexSource
                 long? volume = hasVolumes && volumes[i].ValueKind == JsonValueKind.Number && volumes[i].TryGetInt64(out var vol) && vol > 0
                     ? vol
                     : null;
-                points.Add(new PricePoint(DateTimeOffset.FromUnixTimeSeconds(t), Math.Round(close, 2), volume));
+                points.Add(new PricePoint(DateTimeOffset.FromUnixTimeSeconds(t), Math.Round(close, 2), volume,
+                    Price(opens, i), Price(highs, i), Price(lows, i)));
             }
         }
 
         return points;
+
+        static JsonElement Series(JsonElement quote, string name, int length) =>
+            quote.TryGetProperty(name, out var values) && values.ValueKind == JsonValueKind.Array && values.GetArrayLength() >= length
+                ? values
+                : default;
+
+        static decimal? Price(JsonElement series, int i) =>
+            series.ValueKind == JsonValueKind.Array && series[i].ValueKind == JsonValueKind.Number
+            && series[i].TryGetDecimal(out var value) && value > 0m
+                ? Math.Round(value, 2)
+                : null;
     }
 
     private static decimal? Decimal(JsonElement e, string name) =>
