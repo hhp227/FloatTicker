@@ -322,8 +322,9 @@ public sealed class DetailChart : FrameworkElement
         foreach (var p in points)
         {
             var v = (double)p.Price;
-            min = Math.Min(min, candles && p.Low is { } l ? Math.Min(v, (double)l) : v);
-            max = Math.Max(max, candles && p.High is { } hh ? Math.Max(v, (double)hh) : v);
+            var withRange = candles || ShowExtremes; // candle wicks and the high/low markers reach the bar's high/low
+            min = Math.Min(min, withRange ? (double)LowOf(p) : v);
+            max = Math.Max(max, withRange ? (double)HighOf(p) : v);
         }
 
         double? baseline = Baseline is { } b && b > 0m ? (double)b : null;
@@ -563,10 +564,11 @@ public sealed class DetailChart : FrameworkElement
         // ---- value range (no rounding to grid steps: the line uses the full height) ----
         var min = double.MaxValue;
         var max = double.MinValue;
+        var extremes = ShowExtremes; // the high/low markers sit at the minute's high/low, which may lie past the closes
         foreach (var p in points)
         {
-            min = Math.Min(min, (double)p.Price);
-            max = Math.Max(max, (double)p.Price);
+            min = Math.Min(min, (double)(extremes ? LowOf(p) : p.Price));
+            max = Math.Max(max, (double)(extremes ? HighOf(p) : p.Price));
         }
 
         double? baseline = Baseline is { } b && b > 0m ? (double)b : null;
@@ -951,18 +953,18 @@ public sealed class DetailChart : FrameworkElement
         int hiIndex = 0, loIndex = 0;
         for (var i = 1; i < points.Count; i++)
         {
-            if (points[i].Price > points[hiIndex].Price)
+            if (HighOf(points[i]) > HighOf(points[hiIndex]))
             {
                 hiIndex = i;
             }
 
-            if (points[i].Price < points[loIndex].Price)
+            if (LowOf(points[i]) < LowOf(points[loIndex]))
             {
                 loIndex = i;
             }
         }
 
-        if (points[hiIndex].Price == points[loIndex].Price)
+        if (HighOf(points[hiIndex]) == LowOf(points[loIndex]))
         {
             return;
         }
@@ -970,16 +972,16 @@ public sealed class DetailChart : FrameworkElement
         var fg = color ?? Find("ForegroundBrush", Brushes.White);
         var ring = new Pen(Find("CardBrush", Brushes.Black), 1.5);
         ring.Freeze();
-        Mark(hiIndex, HighLabel, above: true);
-        Mark(loIndex, LowLabel, above: false);
+        Mark(hiIndex, HighOf(points[hiIndex]), HighLabel, above: true);
+        Mark(loIndex, LowOf(points[loIndex]), LowLabel, above: false);
 
-        void Mark(int index, string caption, bool above)
+        void Mark(int index, decimal price, string caption, bool above)
         {
             var px = x(index);
-            var py = y((double)points[index].Price);
+            var py = y((double)price);
             dc.DrawEllipse(fg, ring, new Point(px, py), 2 * _scale, 2 * _scale);
 
-            var text = Text(caption + " " + prefix + points[index].Price.ToString(PriceFormat, Inv), fg, dpi);
+            var text = Text(caption + " " + prefix + price.ToString(PriceFormat, Inv), fg, dpi);
             // Right of the dot unless that runs into the price axis; above the high, below the low, kept inside the plot.
             var tx = px + 6 + text.Width <= plotW ? px + 6 : Math.Max(0, px - 6 - text.Width);
             var ty = above ? py - text.Height - 2 : py + 2;
@@ -987,6 +989,12 @@ public sealed class DetailChart : FrameworkElement
             dc.DrawText(text, new Point(tx, ty));
         }
     }
+
+    /// <summary>The point's high: the bar's (or observed minute's) high when known, else its price.</summary>
+    private static decimal HighOf(PricePoint p) => p.High is { } h && h > p.Price ? h : p.Price;
+
+    /// <summary>The point's low: the bar's (or observed minute's) low when known, else its price.</summary>
+    private static decimal LowOf(PricePoint p) => p.Low is { } l && l > 0m && l < p.Price ? l : p.Price;
 
     /// <summary>Intraday axis: a label every few minutes on a true time scale.</summary>
     private void DrawClockLabels(

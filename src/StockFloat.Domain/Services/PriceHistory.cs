@@ -58,8 +58,16 @@ public sealed class PriceHistory
 
             if (MinuteOf(point.Time) == MinuteOf(last.Time))
             {
-                // A live tick refreshes the minute's price but must not drop the bar volume a provider supplied.
-                _points[^1] = point.Time >= last.Time ? point with { Volume = point.Volume ?? last.Volume } : last;
+                // A live tick refreshes the minute's price but must not drop the bar volume a provider supplied, nor
+                // the minute's open/high/low: a 53.40 tick followed by 53.39 keeps 53.40 as the minute's high.
+                var latest = point.Time >= last.Time ? point : last;
+                _points[^1] = latest with
+                {
+                    Volume = latest.Volume ?? (point.Time >= last.Time ? last.Volume : point.Volume),
+                    Open = last.Open ?? point.Open,
+                    High = Math.Max(HighOf(last), HighOf(point)),
+                    Low = Math.Min(LowOf(last), LowOf(point)),
+                };
                 return;
             }
         }
@@ -84,6 +92,10 @@ public sealed class PriceHistory
     }
 
     public IReadOnlyList<PricePoint> Snapshot() => [.. _points];
+
+    private static decimal HighOf(PricePoint p) => p.High is { } h && h > p.Price ? h : p.Price;
+
+    private static decimal LowOf(PricePoint p) => p.Low is { } l && l > 0m && l < p.Price ? l : p.Price;
 
     private static long MinuteOf(DateTimeOffset t) => t.ToUnixTimeSeconds() / 60;
 }

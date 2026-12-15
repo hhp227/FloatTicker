@@ -35,6 +35,30 @@ public class PriceHistoryTests
     }
 
     [Fact]
+    public void SameMinute_KeepsTheMinutesHighAndLow()
+    {
+        var h = Create();
+        h.Add(new(T0, 53.30m));
+        h.Add(new(T0.AddSeconds(10), 53.40m));
+        h.Add(new(T0.AddSeconds(20), 53.25m));
+        h.Add(new(T0.AddSeconds(30), 53.39m));
+
+        var point = Assert.Single(h.Snapshot());
+        Assert.Equal((53.39m, 53.40m, 53.25m), (point.Price, point.High, point.Low));
+    }
+
+    [Fact]
+    public void SameMinute_LiveTickExtendsTheProviderBar()
+    {
+        var h = Create();
+        h.Add(new(T0, 10m, Volume: 500, Open: 9.5m, High: 10.5m, Low: 9m));
+        h.Add(new(T0.AddSeconds(20), 11m));
+
+        var point = Assert.Single(h.Snapshot());
+        Assert.Equal((11m, 9.5m, 11m, 9m, 500L), (point.Price, point.Open, point.High, point.Low, point.Volume));
+    }
+
+    [Fact]
     public void NewMinute_AppendsPoint()
     {
         var h = Create();

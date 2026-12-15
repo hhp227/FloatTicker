@@ -702,8 +702,8 @@ public sealed partial class ChartDetailViewModel : ObservableObject, IDisposable
         var price = Row.Quote.Price;
         if (history is { Count: > 0 })
         {
-            var high = history.Max(p => p.Price);
-            var low = history.Min(p => p.Price);
+            var high = history.Max(p => p.High is { } h && h > p.Price ? h : p.Price);
+            var low = history.Min(p => p.Low is { } l && l > 0m && l < p.Price ? l : p.Price);
             if (price is { } p)
             {
                 high = Math.Max(high, p);
