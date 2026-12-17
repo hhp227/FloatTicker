@@ -299,6 +299,8 @@ public sealed class DetailChart : FrameworkElement
         var points = Points;
         if (Simple)
         {
+            // Like the apps, the simple view keeps one line weight and marker size at every window size.
+            _scale = 1;
             RenderSimple(dc, points, w, h);
             return;
         }
@@ -592,32 +594,35 @@ public sealed class DetailChart : FrameworkElement
         double Y(double v) => top + ((1 - ((v - min) / (max - min))) * (bottom - top));
 
         // ---- time axis: the given domain (fixed session), else the points' own span ----
-        Func<int, double> xi;
+        // frac(i): the point's position along the axis, 0…1, independent of the window size.
+        Func<int, double> frac;
         Func<double, int> indexAt;
         if (DomainStart is { } ds && DomainEnd is { } de && de > ds)
         {
             var d0 = ds.ToUnixTimeSeconds();
             var dSpan = (double)Math.Max(1, de.ToUnixTimeSeconds() - d0);
-            xi = i => LeftPad + (Math.Clamp((points[i].Time.ToUnixTimeSeconds() - d0) / dSpan, 0, 1) * plotW);
+            frac = i => Math.Clamp((points[i].Time.ToUnixTimeSeconds() - d0) / dSpan, 0, 1);
             indexAt = x => Nearest(points, d0 + (long)((x - LeftPad) / plotW * dSpan));
         }
         else if (points.Count == 1)
         {
-            xi = _ => LeftPad;
+            frac = _ => 0;
             indexAt = _ => 0;
         }
         else if (EvenSpacing)
         {
-            xi = i => LeftPad + (i / (double)(points.Count - 1) * plotW);
+            frac = i => i / (double)(points.Count - 1);
             indexAt = x => (int)Math.Clamp(Math.Round((x - LeftPad) / plotW * (points.Count - 1)), 0, points.Count - 1);
         }
         else
         {
             var t0 = points[0].Time.ToUnixTimeSeconds();
             var span = (double)Math.Max(1, points[^1].Time.ToUnixTimeSeconds() - t0);
-            xi = i => LeftPad + ((points[i].Time.ToUnixTimeSeconds() - t0) / span * plotW);
+            frac = i => (points[i].Time.ToUnixTimeSeconds() - t0) / span;
             indexAt = x => Nearest(points, t0 + (long)((x - LeftPad) / plotW * span));
         }
+
+        Func<int, double> xi = i => LeftPad + (frac(i) * plotW);
 
         // ---- dotted reference lines ----
         if (baseline is { } y0)
@@ -643,30 +648,51 @@ public sealed class DetailChart : FrameworkElement
         // ---- price line ----
         if (points.Count >= 2)
         {
+            List<int> vertices;
             var line = new StreamGeometry();
             using (var ctx = line.Open())
             {
-                // Simplified like the apps' simple charts: a vertex at most every 7 px at the first size (a minute-bar 1D
-                // day then reads like ~10-minute steps, while 1H keeps its minutes). The gap shrinks with the window, so a
-                // smaller chart keeps about the same detail instead of getting coarser. The last point is always drawn.
-                var minGap = Math.Max(2, 7 * Math.Min(_scale, 1));
-                ctx.BeginFigure(new Point(xi(0), Y((double)points[0].Price)), false, false);
-                var lastX = xi(0);
-                for (var i = 1; i < points.Count; i++)
+                // Simplified like the apps' simple charts, but on fixed axis slots rather than pixels: the same vertices
+                // are drawn at every window size, so resizing only stretches the line instead of reshaping it.
+                vertices = SimpleLineVertices(points, frac);
+                ctx.BeginFigure(new Point(xi(vertices[0]), Y((double)points[vertices[0]].Price)), false, false);
+                for (var k = 1; k < vertices.Count; k++)
                 {
-                    var x = xi(i);
-                    if (x - lastX < minGap && i < points.Count - 1)
-                    {
-                        continue;
-                    }
-
-                    ctx.LineTo(new Point(x, Y((double)points[i].Price)), true, true);
-                    lastX = x;
+                    var i = vertices[k];
+                    ctx.LineTo(new Point(xi(i), Y((double)points[i].Price)), true, true);
                 }
             }
 
             line.Freeze();
-            var pen = new Pen(Stroke, 1.4 * _scale) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+
+            // Soft wash under the line in its own colour, fading out towards the bottom (as in the apps).
+            if (Stroke is SolidColorBrush { Color: var c })
+            {
+                var area = new StreamGeometry();
+                using (var ctx = area.Open())
+                {
+                    ctx.BeginFigure(new Point(xi(vertices[0]), bottom), true, true);
+                    foreach (var i in vertices)
+                    {
+                        ctx.LineTo(new Point(xi(i), Y((double)points[i].Price)), false, true);
+                    }
+
+                    ctx.LineTo(new Point(xi(vertices[^1]), bottom), false, false);
+                }
+
+                area.Freeze();
+                var wash = new LinearGradientBrush(
+                    Color.FromArgb(0x38, c.R, c.G, c.B), Color.FromArgb(0x00, c.R, c.G, c.B), new Point(0, 0), new Point(0, 1))
+                {
+                    MappingMode = BrushMappingMode.Absolute,
+                    StartPoint = new Point(0, top),
+                    EndPoint = new Point(0, bottom),
+                };
+                wash.Freeze();
+                dc.DrawGeometry(wash, null, area);
+            }
+
+            var pen = new Pen(Stroke, 2) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
             pen.Freeze();
             dc.DrawGeometry(null, pen, line);
 
@@ -706,6 +732,43 @@ public sealed class DetailChart : FrameworkElement
             dc.DrawRoundedRectangle(Find("PillBackgroundBrush", Brushes.Black), null, new Rect(bx, 0, boxW, boxH), 6, 6);
             dc.DrawText(text, new Point(bx + 7, 3));
         }
+    }
+
+    /// <summary>Number of equal slots the simple line's axis is cut into (a 6.5 h session → 2-minute steps, 1H → every minute).</summary>
+    private const int SimpleLineSlots = 195;
+
+    /// <summary>
+    /// Indices of the points the simple line passes through: the last point of each of <see cref="SimpleLineSlots"/>
+    /// equal slots along the axis, plus the first point, the last point and the highest and lowest close. The choice
+    /// depends only on the points' axis positions, never on pixels, so the line keeps its shape when the window resizes.
+    /// </summary>
+    private static List<int> SimpleLineVertices(IReadOnlyList<PricePoint> points, Func<int, double> frac)
+    {
+        var keep = new SortedSet<int> { 0, points.Count - 1 };
+        int hi = 0, lo = 0;
+        for (var i = 0; i < points.Count; i++)
+        {
+            if (points[i].Price > points[hi].Price)
+            {
+                hi = i;
+            }
+
+            if (points[i].Price < points[lo].Price)
+            {
+                lo = i;
+            }
+
+            var slot = Math.Min(SimpleLineSlots - 1, (int)(frac(i) * SimpleLineSlots));
+            var nextSlot = i + 1 < points.Count ? Math.Min(SimpleLineSlots - 1, (int)(frac(i + 1) * SimpleLineSlots)) : -1;
+            if (nextSlot != slot)
+            {
+                keep.Add(i); // last point of its slot
+            }
+        }
+
+        keep.Add(hi);
+        keep.Add(lo);
+        return [.. keep];
     }
 
     /// <summary>Marker dot in the line colour; the live one also sends out a fading ring.</summary>
